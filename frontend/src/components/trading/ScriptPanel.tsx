@@ -195,6 +195,7 @@ interface Props {
    * by. False means there was no chart to test against.
    */
   onBacktest?: (file: string) => boolean
+  onOpenOptionsBacktest?: (source?: string) => void
   /**
    * A script to open as soon as the panel is up, from the braces button on a
    * study's legend row.
@@ -209,7 +210,7 @@ interface Props {
   onOpened?: () => void
 }
 
-export function ScriptPanel({ onAddToChart, onBacktest, openFile = null, onOpened }: Props) {
+export function ScriptPanel({ onAddToChart, onBacktest, onOpenOptionsBacktest, openFile = null, onOpened }: Props) {
   const [scripts, setScripts] = useState<StoredScript[] | null>(null)
   const [listError, setListError] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
@@ -912,6 +913,19 @@ export function ScriptPanel({ onAddToChart, onBacktest, openFile = null, onOpene
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48" onCloseAutoFocus={keepNameFocus}>
+              {onOpenOptionsBacktest && (
+                <>
+                  <DropdownMenuItem className="text-xs" onSelect={() => onOpenOptionsBacktest()}>
+                    <Play className="mr-1.5 h-3.5 w-3.5" strokeWidth={1.5} />
+                    Options backtest template
+                  </DropdownMenuItem>
+                  {kind === 'strategy' && (
+                    <DropdownMenuItem className="text-xs" onSelect={() => onOpenOptionsBacktest(source)}>
+                      Backtest this script on options
+                    </DropdownMenuItem>
+                  )}
+                </>
+              )}
               <DropdownMenuItem className="text-xs" onSelect={startNamingFromMenu}>
                 <Plus className="mr-1.5 h-3.5 w-3.5" strokeWidth={1.5} />
                 New script

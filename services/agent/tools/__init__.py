@@ -600,6 +600,14 @@ TOOLKITS: list[ToolkitSpec] = [
         ),
     ),
     ToolkitSpec(
+        key="options_backtest",
+        module="services.agent.tools.options_backtest",
+        attr="OptionsBacktestToolkit",
+        surfaces=frozenset({SURFACE_CHAT, SURFACE_CHART}),
+        order=66,
+        description="Inspect saved options runs and request approved comparisons using their frozen data.",
+    ),
+    ToolkitSpec(
         key="flow_gen",
         module="services.agent.tools.flow_gen",
         attr="FlowGenToolkit",

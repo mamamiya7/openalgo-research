@@ -3,6 +3,9 @@
 OpenScript is an open trading language. You write a study once, plot it on the
 `/trading` chart, and backtest or deploy a strategy from the same file.
 
+For historical NIFTY weekly CE and PE strategies, open **Options backtest** from
+the Backtest panel. See the [historical options guide](research/OPTIONS_BACKTEST.md).
+
 It is not a replacement for the custom indicators described in
 [custom-indicators.md](custom-indicators.md). The two sit side by side and are
 meant for different people. The difference that matters is below, and it is

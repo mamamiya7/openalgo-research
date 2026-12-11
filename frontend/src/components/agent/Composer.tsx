@@ -123,6 +123,8 @@ export interface ComposerProps {
   running: boolean
   /** Blocks sending entirely, for a surface that is not ready to run a turn. */
   disabled?: boolean
+  /** Editable text supplied by an in-app link. The user still sends the turn. */
+  initialDraft?: string
   placeholder?: string
   className?: string
   /**
@@ -170,6 +172,7 @@ export function Composer({
   controls,
   canOrder = true,
   disabled = false,
+  initialDraft = '',
   modelId = null,
   onCaptureChart,
   placeholder = 'Ask about your positions, a symbol, a strategy or a workflow',
@@ -179,8 +182,9 @@ export function Composer({
   const fileInputRef = useRef<HTMLInputElement>(null)
   // Mirrors `hasText` so the change handler can compare without reading state,
   // which is what keeps the re-render to the boundary crossing only.
-  const hasTextRef = useRef(false)
-  const [hasText, setHasText] = useState(false)
+  const hasInitialText = initialDraft.trim().length > 0
+  const hasTextRef = useRef(hasInitialText)
+  const [hasText, setHasText] = useState(hasInitialText)
 
   const [attachments, setAttachments] = useState<AgentAttachment[]>([])
   // Mirrors the list so a second drop landing before React has committed the
@@ -463,6 +467,7 @@ export function Composer({
         <textarea
           ref={textareaRef}
           rows={1}
+          defaultValue={initialDraft}
           onInput={handleInput}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}

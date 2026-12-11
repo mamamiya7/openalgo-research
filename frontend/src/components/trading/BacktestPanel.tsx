@@ -96,6 +96,7 @@ interface Props {
   chartRevision?: number
   runFile?: string | null
   onRan?(): void
+  onOpenOptions?(): void
 }
 
 /**
@@ -214,6 +215,7 @@ export function BacktestPanel({
   chartRevision = 0,
   runFile = null,
   onRan,
+  onOpenOptions,
 }: Props) {
   const [marked, setMarked] = useState<number | null>(null)
   // Whether a run marks its trades on the chart. Remembered in this browser:
@@ -590,6 +592,15 @@ export function BacktestPanel({
         <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground">
           {target ? `${target.symbol} ${target.interval}` : 'No chart'}
         </span>
+        {onOpenOptions && (
+          <button
+            type="button"
+            className="shrink-0 rounded border px-1.5 py-1 text-[11px] hover:bg-accent"
+            onClick={onOpenOptions}
+          >
+            Options backtest
+          </button>
+        )}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2">

@@ -32,7 +32,13 @@ import { showToast } from '@/utils/toast'
  * breakpoints its fit test holds it to; the toolbar sizes everything to the
  * terminal's 28px controls.
  */
-export function AccountControls({ variant = 'navbar' }: { variant?: 'navbar' | 'toolbar' }) {
+export function AccountControls({
+  variant = 'navbar',
+  showTradingMode = true,
+}: {
+  variant?: 'navbar' | 'toolbar'
+  showTradingMode?: boolean
+}) {
   const navigate = useNavigate()
   const [showLogoutDialog, setShowLogoutDialog] = useState(false)
   const { mode, appMode, toggleMode, toggleAppMode, isTogglingMode } = useThemeStore()
@@ -96,40 +102,44 @@ export function AccountControls({ variant = 'navbar' }: { variant?: 'navbar' | '
         </Badge>
       )}
 
-      {/* Mode Badge */}
-      <Badge
-        variant={appMode === 'live' ? 'default' : 'secondary'}
-        className={cn(
-          toolbar ? 'h-6 px-2 text-[11px]' : 'text-xs',
-          appMode === 'analyzer' && 'bg-purple-500 hover:bg-purple-600 text-white'
-        )}
-      >
-        {/* The toolbar shares its row with the whole chart toolbar, so the long
+      {showTradingMode && (
+        <>
+          {/* Mode Badge */}
+          <Badge
+            variant={appMode === 'live' ? 'default' : 'secondary'}
+            className={cn(
+              toolbar ? 'h-6 px-2 text-[11px]' : 'text-xs',
+              appMode === 'analyzer' && 'bg-purple-500 hover:bg-purple-600 text-white'
+            )}
+          >
+            {/* The toolbar shares its row with the whole chart toolbar, so the long
             wording waits for a wider screen there than in the navbar. */}
-        <span className={toolbar ? 'hidden min-[1800px]:inline' : 'hidden 2xl:inline'}>
-          {modeLabel} Mode
-        </span>
-        <span className={toolbar ? 'min-[1800px]:hidden' : '2xl:hidden'}>{modeLabel}</span>
-      </Badge>
+            <span className={toolbar ? 'hidden min-[1800px]:inline' : 'hidden 2xl:inline'}>
+              {modeLabel} Mode
+            </span>
+            <span className={toolbar ? 'min-[1800px]:hidden' : '2xl:hidden'}>{modeLabel}</span>
+          </Badge>
 
-      {/* Mode Toggle */}
-      <Button
-        variant="ghost"
-        size="icon"
-        className={iconButton}
-        onClick={handleModeToggle}
-        disabled={isTogglingMode}
-        title={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}
-        aria-label={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}
-      >
-        {isTogglingMode ? (
-          <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-        ) : appMode === 'live' ? (
-          <Zap className={glyph} />
-        ) : (
-          <BarChart3 className={glyph} />
-        )}
-      </Button>
+          {/* Mode Toggle */}
+          <Button
+            variant="ghost"
+            size="icon"
+            className={iconButton}
+            onClick={handleModeToggle}
+            disabled={isTogglingMode}
+            title={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}
+            aria-label={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}
+          >
+            {isTogglingMode ? (
+              <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+            ) : appMode === 'live' ? (
+              <Zap className={glyph} />
+            ) : (
+              <BarChart3 className={glyph} />
+            )}
+          </Button>
+        </>
+      )}
 
       {/* Theme Toggle */}
       <Button
@@ -137,7 +147,7 @@ export function AccountControls({ variant = 'navbar' }: { variant?: 'navbar' | '
         size="icon"
         className={iconButton}
         onClick={toggleMode}
-        disabled={appMode !== 'live'}
+        disabled={showTradingMode && appMode !== 'live'}
         title={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
         aria-label={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
       >

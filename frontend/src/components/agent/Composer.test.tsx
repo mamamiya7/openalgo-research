@@ -118,6 +118,21 @@ beforeEach(() => {
 })
 
 describe('Composer prefill', () => {
+  it('opens an editable options review draft without sending it', () => {
+    const onSend = vi.fn()
+    renderComposer(
+      <Composer
+        onSend={onSend}
+        onStop={vi.fn()}
+        running={false}
+        initialDraft="Review my saved options run"
+      />
+    )
+    expect(box()).toHaveValue('Review my saved options run')
+    expect(onSend).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Send the message' })).toBeEnabled()
+  })
+
   it('fills the box and sends nothing', () => {
     const onSend = vi.fn()
     renderComposer(<Composer onSend={onSend} onStop={vi.fn()} running={false} />)

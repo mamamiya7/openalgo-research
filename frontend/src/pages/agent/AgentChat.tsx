@@ -62,7 +62,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   agentErrorMessage,
   agentQueryKeys,
@@ -146,6 +146,7 @@ function chatPath(botId: number | null): string {
 }
 
 export default function AgentChat() {
+  const optionsDraft: unknown = useLocation().state?.optionsBacktestDraft
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const routeId = idFrom(useParams().conversationId)
@@ -969,6 +970,7 @@ export default function AgentChat() {
               steers={threadEngine !== null}
               onCommand={commands.handleCommand}
               running={running}
+              initialDraft={typeof optionsDraft === 'string' ? optionsDraft : undefined}
               disabled={compacting}
               // The same row the picker is showing, so the attach control and
               // the turn agree about which model has to read the file.
