@@ -1,0 +1,1 @@
+import{S as e,Y as t,t as n}from"./openalgo-charts.widget-C2NpCVjT.js";function r(r,i){let a=i.ownerDocument;return t(a,n),e({chart:r,document:a,locale:`en-IN`},i)}export{r as t};

@@ -95,6 +95,68 @@ def test_preparation_produces_editable_plan_without_starting_calculations(ready)
         assert db.query(ResearchJob).count() == 0
 
 
+def test_legacy_review_refreshes_frozen_readiness_without_queueing_calculations(ready, monkeypatch):
+    from research.automatic_design import descriptor
+    from research.portfolio_coverage import POLICY_VERSION
+
+    store, state = ready
+    identifier = state["experiment"]["id"]
+    progress, evidence, inputs = journey._prepared(store, OWNER, identifier)
+    signals = [{"symbol": "ABC", "date": "2026-01-05"}] * 30
+    evidence.update(signals=signals, frozen_prices=True)
+    evidence["signal_coverage"] = {
+        "policy_version": POLICY_VERSION,
+        "eligible_signals": 27,
+        "pending_signals": 2,
+        "excluded_signals": 1,
+        "exclusions": [{"symbol": "ABC", "reason": "No price"}],
+    }
+    preflight = {
+        "signal_count": 30,
+        "validation_mode": "exploratory_only",
+        "independent_later_period_available": False,
+    }
+    recipe = {
+        **evidence["automatic_recipe"],
+        "version": "automatic-hypotheses-v16",
+        "automatic_design": descriptor(),
+        "decision_preflight": {**preflight, "id": fingerprint(preflight)},
+        "execution_intent": {
+            "version": "fixed-signals-v1", "engine": "vectorbt", "hypothesis_ids": ["none"]
+        },
+    }
+    evidence["automatic_recipe"] = {**recipe, "id": fingerprint(recipe)}
+    monkeypatch.setattr(journey, "_prepared", lambda *a: (progress, evidence, inputs))
+    monkeypatch.setattr(
+        journey.preparation, "start", lambda *a: pytest.fail("Existing preparation must be reused")
+    )
+
+    with store.sessions.begin() as db:
+        row, saved = journey._owned(db, OWNER, identifier)
+        saved["plan"]["data"].pop("readiness")
+        journey._put(row, saved, "review")
+    updated = journey.prepare(store, OWNER, identifier, {"revision": state["revision"]})
+    assert updated["phase"] == "review" and updated["can_start"]
+    assert updated["plan"]["data"]["readiness"] == {
+        "usable_signals": 27,
+        "pending_signals": 2,
+        "stocks_with_excluded_signals": 1,
+        "minimum_sample": {"max_closed_trades": 29, "required": 30},
+        "independent_later_period_unavailable": True,
+    }
+    reopened = journey.status(store, OWNER, identifier)
+    assert reopened["plan"] == updated["plan"]
+    with store.sessions() as db:
+        assert db.query(ResearchJob).count() == 0
+
+    replay = journey._plan_readiness(evidence, updated["plan"]["contract"], replay=True)
+    assert replay["usable_signals"] == 27
+    assert replay["minimum_sample"] is None and not replay["independent_later_period_unavailable"]
+    evidence["signal_coverage"]["eligible_signals"] -= 1
+    unsupported = journey._plan_readiness(evidence, updated["plan"]["contract"], replay=False)
+    assert unsupported["usable_signals"] is None and unsupported["minimum_sample"] is None
+
+
 @pytest.mark.parametrize("failure", [None, "provider", "changed_model"])
 def test_hands_off_planner_uses_approved_job_model_and_releases_session(
     ready, monkeypatch, failure

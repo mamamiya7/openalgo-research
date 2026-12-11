@@ -11,11 +11,11 @@ from test_native_price_workflow import prepare_archive
 from research.connectors import openalgo_runtime
 from services import scanner_research_worker as worker
 
-pytestmark = pytest.mark.skipif(
-    not openalgo_runtime.status()["available"], reason="optional SDK overlay not installed"
-)
+native_status = openalgo_runtime.status()
+native = pytest.mark.skipif(not native_status["available"], reason=native_status.get("reason", ""))
 
 
+@native
 @pytest.mark.parametrize("optimize", [False, True])
 def test_optional_engine_native_job_save_export_and_reopen(
     app, client, monkeypatch, tmp_path, optimize
@@ -111,6 +111,7 @@ def test_automatic_programme_rejects_optional_engine_without_changing_budget():
     assert before["max_simulations"] == 512
 
 
+@native
 def test_existing_chronological_validation_runs_on_selected_optional_settings(tmp_path):
     import copy
 

@@ -8,14 +8,17 @@ import json
 import re
 import time
 from copy import deepcopy
+from time import time as _deadline_clock
 
 from sqlalchemy import select
 
 from database.research_db import (
     ResearchExperiment,
+    ResearchDecisionJob,
     ResearchJob,
     ResearchJourney,
     ResearchLibraryJob,
+    ResearchLibraryRequest,
     ResearchPreparation,
     ResearchWorker,
 )
@@ -79,6 +82,114 @@ def _response(store, owner, identifier):
         **status(store, owner, identifier),
         "experiment": library.get_experiment(store, owner, identifier),
     }
+
+
+def _duration(value):
+    if type(value) is not int or not 1 <= value <= 1440:
+        raise ValueError("Choose a whole number of minutes from 1 to 1440")
+    return value
+
+
+def _new_time_limit(minutes):
+    return {"duration_minutes": minutes, "deadline_at": _deadline_clock() + 60 * minutes}
+
+
+def deadline_elapsed(deadline):
+    return deadline is not None and _deadline_clock() >= deadline
+
+
+def _time_expired(state):
+    deadline = (state.get("time_limit") or {}).get("deadline_at")
+    return deadline_elapsed(deadline)
+
+
+def timed_root(db, job):
+    """Only the journey's own optimizer receives its wall-clock deadline."""
+    rows = db.scalars(
+        select(ResearchJourney)
+        .join(ResearchLibraryJob, ResearchLibraryJob.experiment_id == ResearchJourney.experiment_id)
+        .where(ResearchLibraryJob.job_id == job.id, ResearchJourney.owner == job.owner)
+    )
+    for row in rows:
+        state = json.loads(row.state)
+        if state.get("job_id") == job.id and state.get("time_limit"):
+            return row, state["time_limit"]["deadline_at"]
+    return None, None
+
+
+def _park_time_limit(row, state):
+    state["time_limit"]["deadline_at"] = None
+    _put(row, state, "time_paused")
+
+
+def _pause_due(store, owner, identifier, *, supervisor_id=None):
+    with store.sessions.begin() as db:
+        service.write_guard(db)
+        row, state = _owned(db, owner, identifier)
+        if row.phase != "researching" or not _time_expired(state):
+            return False
+        if supervisor_id:
+            operation = db.get(ResearchDecisionJob, supervisor_id)
+            if state.get("supervisor_id") != supervisor_id or not operation or operation.owner != owner:
+                raise ValueError("Research continuation changed before its time pause")
+            if operation.phase not in ("queued", "waiting", "applying", "deciding"):
+                return False
+            operation.phase, operation.claim_token, operation.claimed_at = "time_paused", None, None
+            operation.updated_at = time.time()
+        _park_time_limit(row, state)
+        return True
+
+
+def continuation_deadline(store, owner, study, supervisor_id):
+    with store.sessions() as db:
+        row = db.get(ResearchJourney, study)
+        if row is None or row.owner != owner or row.phase != "researching":
+            return None
+        state = json.loads(row.state)
+        if state.get("supervisor_id") == supervisor_id:
+            return (state.get("time_limit") or {}).get("deadline_at")
+    return None
+
+
+def resume_time_limit(store, owner, identifier, data):
+    library._object(data, {"duration_minutes", "request_id"}, "research time resume")
+    minutes = _duration(data.get("duration_minutes"))
+    token, request_hash = library._request({**data, "experiment_id": identifier}, "time_resume")
+
+    def renew(db):
+        row, state = _owned(db, owner, identifier)
+        if library._previous(db, owner, token, request_hash):
+            return
+        if row.phase != "time_paused":
+            raise ValueError("Only a time-paused study can be resumed here")
+        if state.get("supervisor_id"):
+            operation = db.get(ResearchDecisionJob, state["supervisor_id"])
+            if not operation or operation.owner != owner or operation.phase != "time_paused":
+                raise ValueError("The saved continuation is unavailable")
+            operation.phase, operation.updated_at = "queued", time.time()
+        state["time_limit"] = _new_time_limit(minutes)
+        db.add(ResearchLibraryRequest(owner=owner, token=token, payload_hash=request_hash,
+                                     experiment_id=identifier, kind="time_resume", job_id=state["job_id"]))
+        _put(row, state, "researching")
+
+    with store.sessions() as db:
+        row, state = _owned(db, owner, identifier)
+        repeated = bool(library._previous(db, owner, token, request_hash))
+        if not repeated and row.phase != "time_paused":
+            raise ValueError("Only a time-paused study can be resumed here")
+        job = db.get(ResearchJob, state["job_id"])
+        if not job or job.owner != owner:
+            raise LookupError("The saved research run is unavailable")
+    if not repeated:
+        if job.status == "paused":
+            service.resume(store, owner, job.id, timed_resume=renew)
+        elif job.status == "completed":
+            with store.sessions.begin() as db:
+                service.write_guard(db)
+                renew(db)
+        else:
+            raise ValueError("The saved research run has no time-pause checkpoint")
+    return _response(store, owner, identifier)
 
 
 def _style(portfolio):
@@ -163,7 +274,7 @@ def prepare(store, owner, identifier, data):
         prior = db.get(ResearchJourney, identifier)
         if prior and prior.owner != owner:
             raise LookupError("Research journey not found")
-        running = bool(prior and prior.phase in ("researching", "finalizing", "awaiting_approval"))
+        running = bool(prior and prior.phase in ("researching", "finalizing", "awaiting_approval", "time_paused"))
         previous_flow = json.loads(prior.state).get("flow") if prior else None
     flow = _flow(data.get("flow", previous_flow))
     if running:
@@ -222,8 +333,10 @@ def prepare(store, owner, identifier, data):
                     pointer = db.get(ResearchPreparation, identifier)
                     if pointer and pointer.owner != owner:
                         raise LookupError("Research preparation not found")
-                    if plan.get("revision") != parent.revision or (
-                        pointer and pointer.job_id != plan.get("preparation_job_id")
+                    if (
+                        plan.get("revision") != parent.revision
+                        or (pointer and pointer.job_id != plan.get("preparation_job_id"))
+                        or "readiness" not in plan.get("data", {})
                     ):
                         # A metadata edit or another native preparation can
                         # supersede a pre-Start review without changing its
@@ -331,6 +444,57 @@ def _prepared(store, owner, identifier):
     return p, service.read_artifact(store, bundle["inputs_artifact"]), bundle["inputs_artifact"]
 
 
+def _plan_readiness(evidence, contract, *, replay):
+    """Describe frozen coverage and conservative limits before a calculation."""
+    from research.portfolio_coverage import POLICY_VERSION
+    from services.research_supervisor import fixed_signal_sample_bounds
+
+    total = len(evidence["signals"])
+    coverage = evidence.get("signal_coverage", {})
+    counts = tuple(
+        coverage.get(key) for key in ("eligible_signals", "pending_signals", "excluded_signals")
+    )
+    exclusions = coverage.get("exclusions")
+    frozen_coverage = (
+        evidence.get("frozen_prices") is True
+        and coverage.get("policy_version") == POLICY_VERSION
+        and all(type(count) is int and count >= 0 for count in counts)
+        and sum(counts) == total
+        and isinstance(exclusions, list)
+        and counts[2] == len(exclusions)
+        and all(isinstance(row, dict) and isinstance(row.get("symbol"), str) for row in exclusions)
+    )
+    eligible, pending, excluded = counts if frozen_coverage else (None, None, None)
+    readiness = {
+        "usable_signals": eligible,
+        "pending_signals": pending,
+        "stocks_with_excluded_signals": len({row["symbol"] for row in exclusions})
+        if frozen_coverage
+        else None,
+        "minimum_sample": None,
+        "independent_later_period_unavailable": False,
+    }
+    if replay or evidence.get("frozen_prices") is not True:
+        return readiness
+
+    recipe = evidence.get("automatic_recipe", {})
+    bounds = fixed_signal_sample_bounds(recipe, {"contract": contract})
+    if bounds is None or bounds[0] != total:
+        return readiness
+
+    # Pending rows are retained in the upper bound. Only the exact frozen
+    # exclusions can take opportunities away before a candidate is run.
+    maximum = total - excluded if excluded is not None else total
+    if maximum < bounds[1]:
+        readiness["minimum_sample"] = {"max_closed_trades": maximum, "required": bounds[1]}
+    preflight = recipe["decision_preflight"]
+    readiness["independent_later_period_unavailable"] = (
+        preflight.get("validation_mode") == "exploratory_only"
+        and preflight.get("independent_later_period_available") is False
+    )
+    return readiness
+
+
 def _review_ready(store, owner, identifier):
     from services.research_memory import read as read_memory
     from services.research_playbook import describe
@@ -403,6 +567,7 @@ def _review_ready(store, owner, identifier):
             "eligible_signals": coverage.get("eligible_signals", len(evidence["signals"])),
             "excluded": excluded,
             "excluded_count": len(coverage.get("exclusions", [])),
+            "readiness": _plan_readiness(evidence, contract, replay=replay),
         },
         "settings": {
             "capital": p["capital"],
@@ -451,6 +616,12 @@ def _review_ready(store, owner, identifier):
         )
     if "flow" in state:
         plan["controller_revision"] = "research-controller-v2"
+        if not replay and {"capital", "order_size_pct"}.intersection(flow["adjustable"]):
+            plan["funding_phase"] = "initial-fit-funding-v1"
+            plan["tests"][:2] = [
+                "Native funding and trade sizing on the first training window",
+                "Full supported parameter search",
+            ]
         plan["model_allowance"] = {
             "normal_planning": 12,
             "known_rejection_corrections": 2,
@@ -484,10 +655,11 @@ def start(store, owner, identifier, data):
 
     library._object(
         data,
-        {"revision", "plan_id", "request_id", "notification_channels"},
+        {"revision", "plan_id", "request_id", "notification_channels", "duration_minutes"},
         "reviewed research start",
     )
     notification_channels = notifications.validate(data.get("notification_channels"))
+    minutes = _duration(data["duration_minutes"]) if "duration_minutes" in data else None
     if not isinstance(data.get("request_id"), str) or not re.fullmatch(
         r"[A-Za-z0-9_-]{8,128}", data["request_id"]
     ):
@@ -496,12 +668,14 @@ def start(store, owner, identifier, data):
         row, state = _owned(db, owner, identifier)
         parent = library._owned(db, owner, identifier)
         repeated = (
-            row.phase in ("researching", "finalizing", "awaiting_approval", "complete", "none")
+            row.phase in ("researching", "finalizing", "awaiting_approval", "time_paused", "complete", "none")
             and state.get("start_request") == data["request_id"]
         )
         if repeated:
             if notification_channels != state.get("notification_channels", []):
                 raise ValueError("This research request already has different notification choices")
+            if minutes != state.get("start_duration_minutes"):
+                raise ValueError("This research request already has a different duration")
             plan, draft = state["approved_plan"], json.loads(parent.draft)
         else:
             library._revision(parent, data.get("revision"))
@@ -531,6 +705,8 @@ def start(store, owner, identifier, data):
     if prepared.get("inputs_artifact") != plan["inputs_artifact"]:
         raise ValueError("Prepared data changed; review the current plan")
     replay = _flow(plan.get("flow"))["intent"] == "replay"
+    if replay and minutes is not None:
+        raise ValueError("Time limits are available for automatic research")
     model = None
     if not replay:
         try:
@@ -558,6 +734,8 @@ def start(store, owner, identifier, data):
     request_body = {**launch, "experiment_id": identifier}
     if notification_channels:
         request_body["notification_channels"] = notification_channels
+    if minutes is not None:
+        request_body["duration_minutes"] = minutes
     token, request_hash = library._request(request_body, "run")
 
     def guard(db, parent):
@@ -585,6 +763,8 @@ def start(store, owner, identifier, data):
         else:
             current.pop("model_id", None)
             current.pop("model_name", None)
+        if minutes is not None:
+            current.update(time_limit=_new_time_limit(minutes), start_duration_minutes=minutes)
         _put(row, current, "researching")
         notifications.register(db, owner, identifier, data["request_id"], notification_channels)
 
@@ -630,6 +810,7 @@ def _decision_settings(report):
 def _decision_display(store, owner, current, decision, proposal):
     """Declare intent separately from settings bound to a completed native report."""
     from services import research_supervisor as supervisor
+    from services.research_learning_feedback import decision_measurement
 
     experiment = proposal.get("experiment", proposal.get("playbook", {}))
     item = {**decision, **proposal, **experiment}
@@ -653,40 +834,67 @@ def _decision_display(store, owner, current, decision, proposal):
         conclusion = supervisor._verified_conclusion(
             report, current["id"], proposal["id"], current["root_job_id"], store, owner
         )
+        diagnosis = proposal.get("decision_diagnosis")
+        source_report = None
         if conclusion["outcome"] == "blocked":
             item["settings_change"]["status"] = "blocked"
-            return item
-        seed = service.get_job(store, owner, proposal["seed_job_id"])
-        if seed.status != "completed" or seed.result_artifact != proposal["source_result_artifact"]:
-            raise ValueError("The saved comparison source changed")
-        source = service.read_artifact(store, seed.result_artifact)
-        if source.get("job_id") != seed.id:
-            raise ValueError("The saved comparison job binding changed")
-        if seed.id != current["root_job_id"]:
-            prior = next(p for p in current["proposals"] if p.get("job_id") == seed.id)
-            supervisor._verified_conclusion(
-                source["result"], current["id"], prior["id"], current["root_job_id"], store, owner
-            )
-        before, after = _decision_settings(source["result"]), _decision_settings(report)
-        names = {row["id"]: row.get("name") or row["id"] for row in report["strategies"]}
-        item["settings_change"] = {
-            "status": "verified",
-            "rows": [
-                {
-                    "strategy_id": identifier,
-                    "strategy": names.get(identifier, "Account"),
-                    "field": field,
-                    "before": before.get((identifier, field)),
-                    "after": value,
-                }
-                for (identifier, field), value in after.items()
-                if value != before.get((identifier, field))
-            ],
-        }
+        else:
+            seed = service.get_job(store, owner, proposal["seed_job_id"])
+            if seed.status != "completed" or seed.result_artifact != proposal["source_result_artifact"]:
+                raise ValueError("The saved comparison source changed")
+            source = service.read_artifact(store, seed.result_artifact)
+            if source.get("job_id") != seed.id:
+                raise ValueError("The saved comparison job binding changed")
+            source_report = source["result"]
+            if seed.id != current["root_job_id"]:
+                prior = next(p for p in current["proposals"] if p.get("job_id") == seed.id)
+                supervisor._verified_conclusion(
+                    source_report, current["id"], prior["id"], current["root_job_id"], store, owner
+                )
+            before, after = _decision_settings(source_report), _decision_settings(report)
+            names = {row["id"]: row.get("name") or row["id"] for row in report["strategies"]}
+            item["settings_change"] = {
+                "status": "verified",
+                "rows": [
+                    {
+                        "strategy_id": identifier,
+                        "strategy": names.get(identifier, "Account"),
+                        "field": field,
+                        "before": before.get((identifier, field)),
+                        "after": value,
+                    }
+                    for (identifier, field), value in after.items()
+                    if value != before.get((identifier, field))
+                ],
+            }
+        if diagnosis and diagnosis.get("origin_job_id") == proposal.get("seed_job_id"):
+            item["diagnosis"] = diagnosis
+            measured = decision_measurement(report, diagnosis, source=source_report)
+            if measured:
+                item["measurement"] = measured
+        if isinstance(bundle.get("trade_resampling"), dict):
+            item["trade_resampling"] = bundle["trade_resampling"]
     except (ValueError, LookupError, KeyError, StopIteration, TypeError):
         # A stale/unbound report must never make intent look like a tested setting.
         item["settings_change"] = {"status": "unavailable", "rows": []}
     return item
+
+
+def _link_measured_follow_ups(decisions):
+    """Show only explicit source links to subsequently submitted diagnoses."""
+    measured = {}
+    for item in decisions:
+        diagnosis = item.get("decision_diagnosis") or {}
+        origin = diagnosis.get("origin_job_id")
+        reference = diagnosis.get("target_ref")
+        if (
+            origin in measured and item.get("job_id") and item.get("seed_job_id") == origin
+            and diagnosis.get("version") == "research-failure-diagnosis-v1"
+            and isinstance(reference, str) and "/" in reference
+        ):
+            measured[origin].setdefault("follow_up_check", reference.split("/", 1)[1])
+        if item.get("job_id") and item.get("measurement"):
+            measured[item["job_id"]] = item["measurement"]
 
 
 def status(store, owner, identifier):
@@ -763,6 +971,7 @@ def status(store, owner, identifier):
                 )
             ]
         ]
+        _link_measured_follow_ups(decisions)
         pending = next(
             (p for p in current["proposals"] if p.get("job_id") and not p.get("outcome")), None
         )
@@ -794,6 +1003,7 @@ def status(store, owner, identifier):
         "notifications": notification_status,
         "flow": _flow(state.get("flow") or state.get("approved_plan", {}).get("flow")),
         "pending_approval": state.get("pending_approval"),
+        "time_limit": state.get("time_limit"),
     }
 
 
@@ -834,7 +1044,10 @@ def _finish(store, owner, identifier, result, *, accepted=False):
     if result.get("job_id"):
         job = service.get_job(store, owner, result["job_id"])
         if job.result_artifact:
-            actual_inputs = service.read_artifact(store, job.result_artifact).get("inputs_artifact")
+            bundle = service.read_artifact(store, job.result_artifact)
+            actual_inputs = bundle.get("inputs_artifact")
+            if bundle.get("job_id") == job.id and isinstance(bundle.get("trade_resampling"), dict):
+                result = {**result, "trade_resampling": bundle["trade_resampling"]}
     with store.sessions.begin() as db:
         service.write_guard(db)
         row, state = _owned(db, owner, identifier)
@@ -919,6 +1132,15 @@ def _advance(store, owner, identifier):
             if p.get("job_id"):
                 _link(store, owner, identifier, p["job_id"])
         if current["automatic_phase"] not in ("completed", "stopped", "cancelled"):
+            if _time_expired(state) and current["status"] not in ("accepted", "saved"):
+                pending = next(
+                    (p["job_id"] for p in current["proposals"] if p.get("job_id") and not p.get("outcome")),
+                    None,
+                )
+                # A continuation is an indivisible validation experiment. Its
+                # admitted account runs to completion before the next decision.
+                if not pending or service.get_job(store, owner, pending).status not in service.ACTIVE:
+                    return _pause_due(store, owner, identifier, supervisor_id=state["supervisor_id"])
             return False
         if current.get("saved_result"):
             saved = current["saved_result"]
@@ -978,6 +1200,9 @@ def _advance(store, owner, identifier):
     job = service.get_job(store, owner, state["job_id"])
     if job.status in service.ACTIVE:
         return False
+    if phase == "researching" and job.status in ("paused", "completed") and _time_expired(state):
+        if _pause_due(store, owner, identifier):
+            return True
     if job.status in ("failed", "interrupted") and state.get("retries", 0) < 1:
         try:
             service.resume(store, owner, job.id)
@@ -1321,6 +1546,14 @@ def _save_search_result(store, owner, identifier, state, job, bundle):
             "verification": opened["verification"],
             "validation": validation,
             "exact_account": accounting,
+            **(
+                {
+                    "trade_resampling": bundle["trade_resampling"],
+                    "trade_resampling_source": "initial_search",
+                }
+                if bundle.get("job_id") == job.id and isinstance(bundle.get("trade_resampling"), dict)
+                else {}
+            ),
         },
         accepted=True,
     )

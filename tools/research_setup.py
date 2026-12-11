@@ -26,6 +26,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 MIGRATIONS = (
     "upgrade/migrate_agent.py",
+    "upgrade/migrate_agent_engines.py",
+    "upgrade/migrate_agent_mcp_connectors.py",
+    "upgrade/migrate_chatgpt_plan_sign_in.py",
     "upgrade/migrate_agent_voice.py",
     "upgrade/migrate_agent_voice_phrase_removal.py",
     "upgrade/migrate_qty_freeze_nov_2026.py",
@@ -33,6 +36,8 @@ MIGRATIONS = (
     "upgrade/migrate_broker_keys.py",
     "upgrade/migrate_alert_channels.py",
     "upgrade/migrate_password_reset_grants.py",
+    "upgrade/migrate_sandbox_charges.py",
+    "upgrade/migrate_device_auth.py",
     "upgrade/migrate_research_nse_calendar.py",
     "upgrade/migrate_scanner_research.py",
 )

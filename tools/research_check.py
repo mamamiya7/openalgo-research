@@ -69,6 +69,7 @@ REQUIRED_RESEARCH_FILES = {
     "services/research_memory.py",
     "services/research_experiments.py",
     "services/agent/research_decision.py",
+    "services/agent/research_provider.py",
     "services/agent/tools/research.py",
     "services/research_attempt_budget.py",
     "services/research_worker_sessions.py",

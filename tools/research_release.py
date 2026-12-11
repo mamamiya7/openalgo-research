@@ -37,6 +37,8 @@ INSTALL.md License.md limiter.py pyproject.toml README.md requirements-nginx.txt
 requirements.txt SECURITY.md start.sh utils.py uv.lock CLAUDE.md AGENTS.md""".split()
 )
 ROOT_FILES.add(".github/workflows/research-distribution.yml")
+AUTH_AUDIT_SOURCE = ".claude/skills/security-audit/audit.py"
+ROOT_FILES.add(AUTH_AUDIT_SOURCE)
 ROOT_FILES.update(
     {"Setup.cmd", "Start.cmd", "setup-research.sh", "start-research.sh", "START_HERE.html"}
 )
@@ -45,6 +47,12 @@ SOURCE_DIRS = set(
 mcp okf openscript_host portfolio research restx_api sandbox scripts services sip strategies
 subscribers test tools upgrade utils websocket_proxy""".split()
 )
+BUILTIN_MCP_CONNECTOR_FILES = {
+    "mcp_connectors/nse/README.md",
+    "mcp_connectors/nse/connector.json",
+    "mcp_connectors/nse/fixtures/examples.json",
+    "mcp_connectors/nse/fixtures/tools_list.json",
+}
 NEW_PREFIXES = (
     "openscript_host/",
     "research/",
@@ -54,6 +62,7 @@ NEW_PREFIXES = (
     "extensions/chartink/",
 )
 NEW_FILES = {
+    AUTH_AUDIT_SOURCE,
     ".github/workflows/research-distribution.yml",
     "tools/research_release.py",
     "test/test_agent_research_toolkit.py",
@@ -70,7 +79,7 @@ NEW_FILES = {
     "tools/research_evidence.py",
     "tools/research_storage.py",
     "upgrade/migrate_scanner_research.py",
-} | REQUIRED_RESEARCH_FILES
+} | REQUIRED_RESEARCH_FILES | BUILTIN_MCP_CONNECTOR_FILES
 BLOCK_PARTS = {
     "node_modules",
     "__pycache__",
@@ -305,8 +314,8 @@ def permitted(name):
     path = PurePosixPath(name)
     if path.is_absolute() or ".." in path.parts or "\\" in name:
         return False
-    # Shipped exchange quantity limits are application metadata, not price history.
-    if name == "data/qtyfreeze.csv":
+    # These exact source paths contain exchange metadata and Python code respectively.
+    if name in {"data/qtyfreeze.csv", "utils/chart_sync/credentials.py"} or name in BUILTIN_MCP_CONNECTOR_FILES:
         return True
     if any(part.lower() in BLOCK_PARTS for part in path.parts):
         return False

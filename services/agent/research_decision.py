@@ -14,17 +14,20 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
+from services.agent.research_provider import (
+    DecisionAuthenticationExpired,
+    configured_model,
+    is_subscription_authentication_error,
+)
+
 REMEDIES = frozenset(
     {"funding_and_size", "lower_turnover", "reduce_concentration", "temporal_stability"}
 )
 MAX_PROMPT_CHARS = 64000  # bounded complete configuration/history comparisons
+MAX_CHECKED_FRONTIER_PROMPT_CHARS = 128000
 MAX_RESPONSE_CHARS = 4000
 MAX_OUTPUT_TOKENS = 600
 TIMEOUT_SECONDS = 30
-
-
-class DecisionAuthenticationExpired(ValueError):
-    """A definite authentication rejection, never an uncertain model outcome."""
 
 
 class DecisionEvidenceTooLarge(ValueError):
@@ -83,7 +86,11 @@ witnessed gate. Do not confuse unmeasured or blocked tests with performance
 failures. Funding may fix feasibility while performance remains rejected.
 
 Inspect higher-cost matched-baseline improvement, neighboring tested/passing
-counts and median edge, sample checks and prefix failures. A near miss is not
+counts and median edge, sample checks and prefix failures. In
+matched_capital_comparison, prioritize candidate-minus-baseline return and
+return-minus-drawdown deltas at normal costs, higher costs and in each prefix.
+A gain over a prior rejected candidate does not establish baseline improvement.
+Missing historical measurements are unknown. A near miss is not
 accepted. New same-history observations are not independent validation. Frozen
 exclusions remain disclosed; never invent prices or turn missing required data
 into zero. Exposed later-period outcomes cannot choose performance candidates.
@@ -91,8 +98,8 @@ Only the unchanged native validation programme can accept a configuration.
 A reasoned stop is valid with unused budget: identify the strongest near miss,
 its unresolved checks, and why each remaining option lacks a useful mechanism.
 
-For shared-evidence-v1, read evidence with shared_evidence. An object containing
-only shared_evidence_ref is the EXACT value at that shared key, recursively;
+For shared-evidence-v2, read evidence with shared_evidence. An object containing
+only $ref is the EXACT value at that shared key, recursively;
 expand it before comparisons and copying IDs. References omit no branches or
 checks. Context branch/check positions are one-based frontier branch/scorecard
 check positions; field pointers reference the named field of that branch/option.
@@ -206,7 +213,7 @@ def decision_value(decision, *, concrete):
     return result
 
 
-def native_decision(evidence: Mapping[str, Any]) -> dict[str, Any] | None:
+def native_decision(evidence: Mapping[str, Any], *, funding_candidate_id=None) -> dict[str, Any] | None:
     """Resolve mechanical cases without spending a model call.
 
     A funding/sizing feasibility repair has priority over performance hypotheses.
@@ -233,7 +240,9 @@ def native_decision(evidence: Mapping[str, Any]) -> dict[str, Any] | None:
             None
             if chosen["remedy"] == "stop"
             else next(
-                o["id"] for o in evidence["experiment_options"] if o["remedy"] == chosen["remedy"]
+                o["id"] for o in evidence["experiment_options"]
+                if o["remedy"] == chosen["remedy"]
+                and (funding_candidate_id is None or o["id"] == funding_candidate_id)
             )
         )
     if chosen["remedy"] != "stop" and (
@@ -276,7 +285,7 @@ def _factor_evidence(evidence):
         if isinstance(value, str) and len(value) >= 64:
             counts[canonical(value)] += 1
         if isinstance(value, (dict, list)):
-            if isinstance(value, dict) and "shared_evidence_ref" in value:
+            if isinstance(value, dict) and "$ref" in value:
                 collision = True
             counts[canonical(value)] += 1
             for child in value.values() if isinstance(value, dict) else value:
@@ -295,10 +304,10 @@ def _factor_evidence(evidence):
         key = canonical(value)
         if counts[key] > 1 and (long_text or len(key) > 32) and key != defining:
             if key not in names:
-                name = "fact" + str(len(names))
+                name = format(len(names), "x")
                 names[key] = name
                 shared[name] = pack(value, key)
-            return {"shared_evidence_ref": names[key]}
+            return {"$ref": names[key]}
         if not structured:
             return value
         return (
@@ -315,8 +324,8 @@ def _factor_evidence(evidence):
 
         def count_references(value):
             if isinstance(value, dict):
-                if set(value) == {"shared_evidence_ref"}:
-                    uses[value["shared_evidence_ref"]] += 1
+                if set(value) == {"$ref"}:
+                    uses[value["$ref"]] += 1
                 else:
                     for child in value.values():
                         count_references(child)
@@ -332,7 +341,7 @@ def _factor_evidence(evidence):
             for name, value in shared.items()
             if uses[name] * len(canonical(value))
             <= (
-                uses[name] * len(canonical({"shared_evidence_ref": name}))
+                uses[name] * len(canonical({"$ref": name}))
                 + len(canonical(value))
                 + len(canonical(name))
                 + 2
@@ -343,8 +352,8 @@ def _factor_evidence(evidence):
 
         def expand_inline(value):
             if isinstance(value, dict):
-                if set(value) == {"shared_evidence_ref"} and value["shared_evidence_ref"] in inline:
-                    return expand_inline(shared[value["shared_evidence_ref"]])
+                if set(value) == {"$ref"} and value["$ref"] in inline:
+                    return expand_inline(shared[value["$ref"]])
                 return {key: expand_inline(child) for key, child in value.items()}
             return [expand_inline(child) for child in value] if isinstance(value, list) else value
 
@@ -352,11 +361,21 @@ def _factor_evidence(evidence):
         shared = {
             name: expand_inline(value) for name, value in shared.items() if name not in inline
         }
-    return {"representation": "shared-evidence-v1", "evidence": packed, "shared_evidence": shared}
+    return {"representation": "shared-evidence-v2", "evidence": packed, "shared_evidence": shared}
 
 
 def prepare_evidence(evidence: Mapping[str, Any]) -> str:
     """Preflight the complete review before a worker reserves a provider call."""
+    frontier = evidence.get("experiment_frontier") or {}
+    feedback = frontier.get("feedback") or {}
+    branches = frontier.get("branches") or []
+    complete_frontier = (
+        frontier.get("version") == "research-checked-frontier-v1"
+        and feedback.get("complete") is True
+        and bool(branches)
+        and feedback.get("checked_branches") == len(branches)
+    )
+    limit = MAX_CHECKED_FRONTIER_PROMPT_CHARS if complete_frontier else MAX_PROMPT_CHARS
     payload = json.dumps(
         evidence, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
     )
@@ -368,7 +387,12 @@ def prepare_evidence(evidence: Mapping[str, Any]) -> str:
             )
             if len(compact) < len(payload):
                 payload = compact
-    if len(payload) + len(_INSTRUCTIONS) > MAX_PROMPT_CHARS:
+    if len(payload) + len(_INSTRUCTIONS) > limit:
+        if "trade_resampling" in evidence:
+            # Preserve the complete checked frontier if supplemental evidence does not fit.
+            return prepare_evidence(
+                {key: value for key, value in evidence.items() if key != "trade_resampling"}
+            )
         raise DecisionEvidenceTooLarge(
             "The complete checked-branch review exceeds the decision context allowance; "
             "alternatives remain unreviewed and no model call was made"
@@ -396,25 +420,9 @@ def select_decision(evidence: Mapping[str, Any], model_id: int) -> dict[str, Any
 
     from services.agent import builder
 
-    resolved = builder.resolve_model(model_id)
-    if resolved.id != model_id:
-        raise ValueError("The configured research decision model changed")
-    if resolved.litellm_id.startswith("chatgpt/"):
-        from services.agent import chatgpt_oauth
-
-        if chatgpt_oauth.status().get("access_token_expired"):
-            refreshed, _ = chatgpt_oauth.refresh_access_token()
-            if not refreshed:
-                raise DecisionAuthenticationExpired("The configured subscription needs sign-in")
-    model = builder.build_model(resolved, reasoning_effort="low")
-    model.max_tokens = MAX_OUTPUT_TOKENS
-    model.retries = 0
-    model.retry_with_guidance = False
-    model.request_params = {
-        **(model.request_params or {}),
-        "timeout": TIMEOUT_SECONDS,
-        "num_retries": 0,
-    }
+    resolved, model = configured_model(
+        model_id, max_output_tokens=MAX_OUTPUT_TOKENS, timeout_seconds=TIMEOUT_SECONDS
+    )
     agent_cls, _, _ = builder._require_agno()
     agent = agent_cls(
         model=model,
@@ -482,6 +490,10 @@ def select_decision(evidence: Mapping[str, Any], model_id: int) -> dict[str, Any
             "model": resolved.litellm_id,
             "usage": usage,
         }
+    except Exception as error:
+        if is_subscription_authentication_error(error):
+            raise DecisionAuthenticationExpired("The configured subscription needs sign-in") from None
+        raise
     finally:
         close = getattr(iterator, "close", None)
         if callable(close):

@@ -60,6 +60,15 @@ def support_reasons(summary, baseline, *, dates):
     return failures
 
 
+def higher_cost_failures(stress, baseline):
+    failures = support_reasons(stress["summary"], baseline["summary"], dates=stress["entry_dates"])
+    if stress.get("automatic_design", {}).get("qualified") is not True:
+        failures.append("Higher-cost account failed the historical sample and distribution checks")
+    if stress.get("portfolio_constraint_evidence", {}).get("status") != "supported":
+        failures.append("Higher-cost native financial constraints are not supported")
+    return failures
+
+
 def preflight(evidence, recipe):
     """Outcome-free intent and evidence limits, frozen before the first account."""
     availability = recipe.get("history_availability", {})
@@ -123,15 +132,7 @@ def conclude(
     if not is_baseline:
         if stress is None or stress_baseline is None:
             raise ValueError("Automatic decisions require the recorded cost challenge pair")
-        failures = support_reasons(
-            stress["summary"], stress_baseline["summary"], dates=stress["entry_dates"]
-        )
-        if stress.get("automatic_design", {}).get("qualified") is not True:
-            failures.append(
-                "Higher-cost account failed the historical sample and distribution checks"
-            )
-        if stress.get("portfolio_constraint_evidence", {}).get("status") != "supported":
-            failures.append("Higher-cost native financial constraints are not supported")
+        failures = higher_cost_failures(stress, stress_baseline)
         checks.append(
             {
                 "kind": "higher_costs",

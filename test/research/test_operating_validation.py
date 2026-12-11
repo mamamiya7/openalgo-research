@@ -110,6 +110,11 @@ def test_full_same_capital_programme_keeps_original_baseline_size_and_risk_caps(
     assert result["decision"]["outcome"] == "insufficient_evidence"
     assert result["decision"]["seed_diagnostics"]["independent_confirmations"] == 0
     assert descriptor()["max_exploratory_accounts"] == 13
+    comparisons = result["matched_comparisons"]
+    assert set(comparisons) == {"overall_native", "higher_costs", "prefix_0", "prefix_1", "prefix_2"}
+    assert comparisons["overall_native"]["candidate"]["net_return_pct"] == 5
+    assert comparisons["overall_native"]["baseline"]["net_return_pct"] == -1
+    assert comparisons["overall_native"]["delta_pp"]["net_return_pct"] == 6
 
 
 def test_cost_failure_rejects_exact_point_without_trying_alternate_operating_points():
@@ -128,6 +133,15 @@ def test_complete_recovery_recomputes_receipts_with_zero_new_accounts():
     recovered, changed, engine = execute(value, saved=json.loads(json.dumps(state, sort_keys=True)))
     assert recovered == expected
     assert changed == state
+    assert engine.calls == []
+
+    legacy = deepcopy(state)
+    conclusion = legacy["conclusion"]
+    del conclusion["matched_comparisons"]
+    conclusion["id"] = fingerprint({k: v for k, v in conclusion.items() if k != "id"})
+    recovered, unchanged, engine = execute(value, saved=legacy)
+    assert recovered == conclusion
+    assert unchanged == legacy
     assert engine.calls == []
 
 

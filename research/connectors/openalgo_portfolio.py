@@ -14,7 +14,7 @@ from research.connectors.vectorbt_portfolio import _curve, _summary
 from research.connectors.vectorbt_portfolio import validate as validate_portfolio
 from research.connectors.vectorbt_portfolio import validate_config as base_config
 
-TESTED_VERSION = "2.2.0"
+TESTED_VERSION = "2.3.0"
 ADAPTER_VERSION = "openalgo-portfolio-adapter-v1"
 POLICY_VERSION = "openalgo-daily-opening-delivery-v1"
 INSTRUMENT_ELIGIBILITY_VERSION = "openalgo-instrument-window-eligibility-v1"

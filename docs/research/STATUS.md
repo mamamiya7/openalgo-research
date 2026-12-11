@@ -1,5 +1,95 @@
 # OpenAlgo Research status
 
+The [OpenAlgo 2.0.4.1 upgrade review and decision plan](WORK_PLAN_20261210.md)
+records the newer upstream release, the Research sign-in compatibility gap
+and the proposed ownership of overlapping features.
+
+## OpenAlgo 2.0.4.0 host integration
+
+Local preview.40 installs the cumulative upstream release through 2.0.4.0.
+Windows uses LiteLLM 1.108.17 LTS with its supported Python provider path.
+The host SDK is 2.4.1. New Research indicator inputs record that version,
+and saved reports keep their original dependency evidence. A disposable
+installation passed setup, small VectorBT/Optuna work, exact replay, reinstall,
+and byte-for-byte exports after restart. The in-place upgrade preserved the
+154 existing research job identities and the installed configuration.
+
+The optional backtesting and trade-resampling worker remains pinned to SDK
+2.3.0. Its startup probe now reports the Windows Application Control block
+before making an engine or diagnostic available. SDK 2.4.1's shared account
+matched VectorBT on admitting the two saved ABB orders and rejecting the second
+when cash was insufficient. It grouped two entries into one closed trade for
+the same strategy. Fees and the prototype's opening exit timing also changed
+the result. The optional adapter remains disabled on this Windows host.
+
+An older checkpoint rejected the new indicator recipe as intended. Completed
+saved evidence remains readable. The old checkpoint needs its original SDK and
+an explicit runtime selection before resuming; the controller can still reach
+this guard after reserving a model call.
+See the [upgrade impact and work plan](WORK_PLAN_20261203.md).
+
+The installed feedback fix preserves configuration values in shared columns
+when the model payload approaches its existing 40,000-byte limit. The fresh
+two-signal ABB study reached ChatGPT, recorded its structural validation stop,
+and reopened exactly through the installed 2.0.4.0 runtime. In a separate
+paired check using the same saved twelve-option frontier, ChatGPT chose funding
+without a supplemental receipt and a shorter holding period with the receipt.
+The model's reasons cited the native checks. One pair does not establish the
+receipt's effect on decision quality.
+
+The five-stock study used 68 frozen signals and ran all 408 proposals. It used
+501 of 512 native accounts and 20 of 24 model calls, including eight adaptive
+decisions. ChatGPT first selected a joint funding and sizing repair. Native
+execution raised the capital from ₹100,000 to ₹199,000, changed order size
+from 100% to 24.7686%, and increased closed trades from 35 to 42. The repair
+failed validation. ChatGPT used those failures to choose trailing-stop,
+holding-period and risk-allocation comparisons. The overall result recorded
+no passing setup and a native-budget stop: 11 accounts remained, and the next
+complete check required 14. The installed runtime reopened the exact outcome
+without additional calculations.
+
+## Data readiness and decision evidence
+
+The editable plan displays prepared usable and pending signals, exclusions and
+proven history limits. The saved decision details compare the predicted change
+with the native outcome and distinguish feasibility repairs from performance.
+
+With optional SDK 2.3.0 installed, a completed automatic result can carry a
+trade-resampling receipt beside its sealed native report. The offline worker
+uses 200 fixed-seed paths drawn from closed net trade P&L at fixed rupee size, on samples
+of 30 to 2,000 trades. It starts no backtests, gives no validation verdict and
+uses a 15-second worker deadline. AI receives the latest receipt as supplemental
+context where it fits beside the complete checked frontier. Reopen uses the
+saved receipt. Older saved reports remain readable without this field.
+
+On the five-stock saved study, 35 closed trades produced a measured diagnostic
+while the native performance verdict remained rejected. The two-trade ABB case
+recorded insufficient evidence without starting an SDK worker. Both isolated
+result bundles saved and reopened exactly. No scanner, fresh native financial
+account or live model call was needed for this qualification.
+
+## Research engine compatibility checks
+
+The development checkout qualifies the optional OpenAlgo backtest SDK 2.3.0
+in a versioned, offline overlay. Its 19 connector tests pass. On a frozen
+two-signal ABB case, 2.3.0 matches 2.2.0 on the ledger, equity, account totals
+and attribution. The result saved and reopened without recalculation. The SDK's
+trade-resampling diagnostic marked two closed trades as below its minimum of 30.
+The current app continues to use its existing validation and search budgets.
+
+Optuna 5.1.0 reproduced all six paired seeded Grid and TPE runs in an isolated
+check. Its cross-version guard rejected all six 5.0.0 checkpoints before a
+calculation, so the dependency remains on 5.0.0 for resumable work. NautilusTrader
+1.231.0 remains the latest stable release checked for this batch.
+
+In an isolated VectorBT 1.2.1 probe on five stocks and 68 frozen signals,
+the original and funded configurations matched 0.28.5 for trades, fees and
+equity at both normal and higher costs. The constraint evidence changed only
+its version-bound hashes. This probe opened the presentation version guard
+inside the test process. Application compatibility still needs qualification
+with the required NumPy and pandas upgrades. The custom order loop still uses
+Numba, so the default VectorBT pin stays at 0.28.5.
+
 ## Preview.39 publication — 20 November 2026
 
 The tested decision-loop and OpenAlgo 2.0.3.4 integration are packaged as

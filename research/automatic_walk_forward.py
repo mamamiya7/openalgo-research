@@ -57,7 +57,28 @@ FITS = ("fit1", "fit2", "fit3", "search")
 SEED_FITS = (*FITS, "search_seed1", "search_seed2")
 
 
-def _account_reserve(recipe, period, *, planning=False, decision=False, operating=False):
+def search_binding_inputs(recipe, stock, planning):
+    from research.user_flow import normalize
+
+    inputs = {"recipe": recipe, "stock": stock}
+    flow = getattr(planning, "research_flow", None)
+    if flow is not None:
+        flow = normalize(flow)
+        inputs["user_flow"] = flow
+    phase = getattr(planning, "funding_phase", None)
+    if (
+        phase == "initial-fit-funding-v1"
+        and "automatic_actions" in recipe
+        and flow
+        and {"capital", "order_size_pct"}.intersection(flow["adjustable"])
+    ):
+        inputs["funding_phase"] = phase
+    return inputs
+
+
+def _account_reserve(
+    recipe, period, *, planning=False, decision=False, operating=False, initial_funding_accounts=0
+):
     """Hold back only accounts still ahead of this calculation phase."""
     operating_reserve = (
         recipe["budget"].get("max_operating_validation_accounts", 0)
@@ -69,8 +90,8 @@ def _account_reserve(recipe, period, *, planning=False, decision=False, operatin
     if planning:
         if "capital_planning" not in recipe:
             raise ValueError("Capital planning needs its recorded account reservation")
-        # Planning follows the selected/final report and spends its own already
-        # reserved slots. The final comparison pair has already completed.
+        # Funding probes spend their own slots. The pre-search ones run before
+        # the cap can bind, while later funding still reserves operating checks.
         return operating_reserve
     reserve = (
         2
@@ -79,7 +100,7 @@ def _account_reserve(recipe, period, *, planning=False, decision=False, operatin
         else 0
     )
     if "capital_planning" in recipe:
-        reserve += recipe["budget"]["max_capital_planning_accounts"]
+        reserve += recipe["budget"]["max_capital_planning_accounts"] - initial_funding_accounts
     if "automatic_decision" in recipe and not decision:
         reserve += recipe["budget"]["max_decision_accounts"]
     return reserve + operating_reserve
@@ -587,13 +608,10 @@ def _run(
         or recipe["hypothesis_catalog"] != context.catalog()
     ):
         raise ValueError("Walk-forward research needs its exact saved stock and market context")
-    binding_inputs = {"recipe": recipe, "stock": stock}
-    user_flow = getattr(planning, "research_flow", None)
-    if user_flow is not None:
-        from research.user_flow import normalize
-
-        user_flow = normalize(user_flow)
-        binding_inputs["user_flow"] = user_flow
+    binding_inputs = search_binding_inputs(recipe, stock, planning)
+    user_flow = binding_inputs.get("user_flow")
+    funding_phase = binding_inputs.get("funding_phase")
+    initial_funding = funding_phase is not None
     if calibration_seed_plan is not None:
         from research.procedure_seed_calibration import verify_seed_plan
 
@@ -742,6 +760,8 @@ def _run(
     windows, gates = OrderedDict(), OrderedDict()
     opportunity_bases = {}
     capital = evidence["portfolio"]["capital"]
+    initial_funding_accounts = 0
+    reference_tickets = None
 
     if reserve_attempt is not None and boundary is not None:
         # The native worker requests a flush before acknowledging a pause.
@@ -856,27 +876,6 @@ def _run(
             {"settings": settings, "hypothesis": hypothesis, "period": period, "stress": stress}
         )
 
-    if saved:
-        try:
-            for index, receipt in enumerate(state["folds"]):
-                fold = recipe["walk_forward"]["folds"][index]
-                fit_state = state["fits"][fold["fit_period"]]
-                winner = fit_state["selection"]
-                period = fold["test_period"]
-                references = [
-                    state["evaluations"][key_for(settings, hypothesis, period, stress)]
-                    for settings, hypothesis, stress in (
-                        (baseline, none, False),
-                        (winner["strategies"], winner["hypothesis"], False),
-                        (baseline, none, True),
-                        (winner["strategies"], winner["hypothesis"], True),
-                    )
-                ]
-                if receipt != _fold_record(fold, winner, fit_state, *references):
-                    raise ValueError("A completed walk-forward fold changed its recorded evidence")
-        except (KeyError, TypeError, IndexError) as error:
-            raise ValueError("The completed walk-forward fold history is incomplete") from error
-
     design_calendars = {}
 
     def design_assessment(report, period):
@@ -908,6 +907,7 @@ def _run(
             planning=account_capital is not None,
             decision=decision,
             operating=operating,
+            initial_funding_accounts=initial_funding_accounts,
         )
         if (
             state["attempts"] >= max_simulations - reserve
@@ -922,8 +922,8 @@ def _run(
             {**row, **deepcopy(chosen[row["id"]]), "search": {}} for row in current["strategies"]
         ]
         native_capital = capital if account_capital is None else account_capital
-        if account_capital is not None:
-            current["portfolio"] = {**current["portfolio"], "capital": account_capital}
+        if current["portfolio"]["capital"] != native_capital:
+            current["portfolio"] = {**current["portfolio"], "capital": native_capital}
         if stress:
             for row in current["strategies"]:
                 cost = row["config"]["cost_bps"]
@@ -1217,6 +1217,116 @@ def _run(
             if key != "development_evidence"
         }
 
+    if initial_funding:
+        from research.automatic_actions import entry_prices, request_prices
+        from research.capital_planning import (
+            ATR_VERSION,
+            selected_account_finish,
+            selected_account_next,
+            selected_account_plan,
+            selected_account_receipt,
+            selected_account_risks,
+            selected_account_settings,
+        )
+
+        period = "fit1"
+        retained = state.get("initial_funding")
+        if retained is None:
+            if state["fits"]:
+                raise ValueError("Initial funding must precede all search fits")
+            probe = simulate(baseline, none, period, report_analysis=False, account_capital=capital)
+            retained = {"reports": [probe]}
+            state["initial_funding"] = retained
+            persist()
+        reports = retained["reports"]
+
+        def audit_initial_funding(report, settings):
+            audit = prepared_portfolio.assess(report, evidence["portfolio_execution_features"])
+            if (
+                numerical_settings(report["strategies"]) != numerical_settings(settings)
+                or audit.get("status") != "supported"
+                or audit != report["portfolio_constraint_evidence"]
+            ):
+                raise ValueError("Initial funding evidence changed or lacks native risk checks")
+
+        audit_initial_funding(reports[0], baseline)
+        snapshot = window(period)["snapshot"]
+        programme = selected_account_plan(
+            baseline,
+            capital,
+            entry_prices(reports[0], baseline, snapshot),
+            max_accounts=3,
+            version=ATR_VERSION,
+            request_prices=request_prices(reports[0], baseline, snapshot),
+            request_risks=selected_account_risks(reports[0], baseline),
+            permissions={
+                key: key in user_flow["adjustable"] for key in ("capital", "order_size_pct")
+            },
+        )
+        receipts = []
+        while (index := selected_account_next(programme, receipts)) is not None:
+            offset = len(receipts)
+            settings = selected_account_settings(programme, index)
+            replayed = offset < len(reports)
+            if replayed:
+                report = reports[offset]
+            else:
+                report = simulate(
+                    settings,
+                    none,
+                    period,
+                    report_analysis=False,
+                    account_capital=settings[0]["config"]["initial_capital"],
+                )
+            audit_initial_funding(report, settings)
+            if not replayed:
+                reports.append(report)
+                persist()
+            receipts.append(selected_account_receipt(report, programme, index))
+        if len(receipts) != len(reports):
+            raise ValueError("Saved initial funding continued after its recorded stop")
+        outcome = selected_account_finish(programme, receipts)
+        if retained.get("outcome") not in (None, outcome):
+            raise ValueError("The saved initial funding choice changed")
+        if "outcome" not in retained:
+            retained["outcome"] = outcome
+            persist()
+        initial_funding_accounts = len(reports)
+        if point := outcome["operating_point"]:
+            # VectorBT represents reviewed capital as a float. Use that same
+            # representation for trial identities and the selected report seal.
+            capital = float(point["capital"])
+            reference_tickets = {
+                row["id"]: row["config"]["order_size_pct"] for row in point["settings"]
+            }
+            # Keep the original rules and ticket as the comparison, at the
+            # same capital used by all search candidates and later windows.
+            for row in base:
+                row["config"]["initial_capital"] = capital
+            baseline = _settings(base)
+            baseline_id = settings_identity(baseline)
+
+    if saved:
+        try:
+            for index, receipt in enumerate(state["folds"]):
+                fold = recipe["walk_forward"]["folds"][index]
+                fit_state = state["fits"][fold["fit_period"]]
+                winner = fit_state["selection"]
+                period = fold["test_period"]
+                references = [
+                    state["evaluations"][key_for(settings, hypothesis, period, stress)]
+                    for settings, hypothesis, stress in (
+                        (baseline, none, False),
+                        (winner["strategies"], winner["hypothesis"], False),
+                        (baseline, none, True),
+                        (winner["strategies"], winner["hypothesis"], True),
+                    )
+                ]
+                if receipt != _fold_record(fold, winner, fit_state, *references):
+                    raise ValueError("A completed walk-forward fold changed its recorded evidence")
+        except (KeyError, TypeError, IndexError) as error:
+            raise ValueError("The completed walk-forward fold history is incomplete") from error
+
     if observe:
         observe(
             {
@@ -1359,7 +1469,9 @@ def _run(
                 ):
                     from research.execution_search import apply_choices
 
-                    proposed = apply_choices(proposed, params, recipe["execution_research"])
+                    proposed = apply_choices(
+                        proposed, params, recipe["execution_research"], reference_tickets=reference_tickets
+                    )
                 settings = context.markers(_settings(proposed), hypothesis, stock["id"])
                 if user_flow is not None:
                     from research.user_flow import enforce
@@ -1646,7 +1758,9 @@ def _run(
             entry_prices(
                 state["selected_report"], selected["strategies"], window("search")["snapshot"]
             ),
-            max_accounts=recipe["budget"]["max_capital_planning_accounts"],
+            max_accounts=recipe["budget"]["max_capital_planning_accounts"] - (
+                initial_funding_accounts - 1 if initial_funding else 0
+            ),
             version=capital_version,
             **(
                 {
@@ -1696,13 +1810,18 @@ def _run(
                 if receipt != item["receipt"]:
                     raise ValueError("Saved automatic action evidence changed")
             else:
-                report = simulate(
-                    settings,
-                    selected["hypothesis"],
-                    "search",
-                    report_analysis=False,
-                    account_capital=planned["options"][index]["capital"],
-                )
+                if initial_funding and index == 0:
+                    # The selected native report is already the first probe
+                    # of the remaining funding programme.
+                    report = state["selected_report"]
+                else:
+                    report = simulate(
+                        settings,
+                        selected["hypothesis"],
+                        "search",
+                        report_analysis=False,
+                        account_capital=planned["options"][index]["capital"],
+                    )
                 if report.get("portfolio_constraint_evidence", {}).get("status") != "supported":
                     raise ValueError(
                         "Automatic capital actions require supported native constraint evidence"
@@ -1715,6 +1834,12 @@ def _run(
             raise ValueError("Saved automatic actions continued after their recorded stop")
         findings = result["automatic_research"]
         findings["capital_planning"] = selected_account_finish(planned, receipts)
+        if initial_funding:
+            findings["initial_funding"] = {
+                "period": "fit1",
+                "policy": funding_phase,
+                **deepcopy(state["initial_funding"]["outcome"]),
+            }
         findings["counts"].update(
             simulations=state["simulations"], attempts_reserved=state["attempts"]
         )
@@ -2612,7 +2737,10 @@ def _run(
         "selection_basis": result["automatic_research"]["selection_basis"],
         "result": deepcopy(final),
     }
-    result.update(portfolio=deepcopy(evidence["portfolio"]), config={"initial_capital": capital})
+    portfolio = deepcopy(evidence["portfolio"])
+    if initial_funding:
+        portfolio["capital"] = capital
+    result.update(portfolio=portfolio, config={"initial_capital": capital})
     result["source"] = {
         "interval": evidence["snapshot"]["provenance"]["interval"],
         "provider": "OpenAlgo Historify",

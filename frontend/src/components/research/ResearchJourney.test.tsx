@@ -616,6 +616,15 @@ describe('Reviewed automatic research journey', () => {
           version: 'research-failure-diagnosis-v1', context_key: 'sealed-context',
           candidate_id: 'candidate', origin_job_id: 'checked-source',
         },
+        measurement: {
+          target_check: 'neighboring_settings',
+          assessment: 'target_failed',
+          outcome: 'rejected',
+          before: { passed: false, facts: { passing: 2, tested: 4 } },
+          after: { passed: false, facts: { passing: 1, tested: 4 } },
+          follow_up_check: 'higher_costs',
+        },
+        trade_resampling: { status: 'insufficient_trades', closed_trades: 2, minimum_trades: 30 },
       }],
     })
     render(<ResearchJourney experimentId="e" revision={1} enabled />)
@@ -623,8 +632,52 @@ describe('Reviewed automatic research journey', () => {
     expect(screen.getByRole('region', { name: 'Testable hypothesis' })).toBeVisible()
     expect(screen.getByText(`Expected change: ${prediction}`)).toBeVisible()
     expect(screen.getByText(`Would disconfirm: ${falsifier}`)).toBeVisible()
+    expect(screen.getByText('Failed check: Performance of nearby settings')).toBeVisible()
+    expect(screen.getByText('Before: 2 of 4 nearby settings passed')).toBeVisible()
+    expect(screen.getByText('After: 1 of 4 nearby settings passed')).toBeVisible()
+    expect(screen.getByText(/This performance check still failed/)).toBeVisible()
+    expect(screen.getByText(/A later test used this result to check performance at higher costs/)).toBeVisible()
+    expect(screen.getByText('2 closed trades. At least 30 are needed to judge.')).toBeVisible()
     expect(researchJourney.start).not.toHaveBeenCalled()
     expect(screen.queryByText('Best passing result saved')).not.toBeInTheDocument()
+  })
+  it('distinguishes repaired funding from passing validation', async () => {
+    vi.mocked(researchJourney.prepare).mockResolvedValue({
+      ...state(), phase: 'none', can_start: false,
+      decisions: [{
+        remedy: 'funding_and_size', selection: 'native', outcome: 'rejected',
+        reason: 'Check affordability.',
+        diagnosis: { target_ref: 'b2/feasibility', cause: 'affordability_and_sizing', prediction: 'More entry requests should fit.', falsifier: 'Cash shortfalls persist.' },
+        measurement: {
+          target_check: 'feasibility', assessment: 'target_passed', outcome: 'rejected',
+          before: { passed: false, facts: { cash_shortfall: 26 } },
+          after: { passed: true, facts: { admitted_requests: 36 } },
+        },
+        trade_resampling: { status: 'measured', closed_trades: 36, minimum_trades: 30, simulations: 64, profitable_paths_pct: 70, return_p05_pct: -3 },
+      }],
+    })
+    render(<ResearchJourney experimentId="e" revision={1} enabled />)
+    fireEvent.click(await screen.findByText('Research decisions (1)'))
+    expect(screen.getByText(/Funding and sizing passed. The setup still failed overall validation/)).toBeVisible()
+    expect(screen.getByText('Before: Cash shortfalls: 26')).toBeVisible()
+    expect(screen.getByText('After: Admitted entries: 36')).toBeVisible()
+    expect(screen.getByText(/70% of 64 simulated sequences were profitable/)).toBeVisible()
+    expect(screen.queryByText(/A later test used this result/)).not.toBeInTheDocument()
+  })
+  it('shows an insufficient-trade diagnostic on a saved result without continuation decisions', async () => {
+    vi.mocked(researchJourney.prepare).mockResolvedValue({
+      ...state(), phase: 'none', can_start: false, decisions: [],
+      result: {
+        job_id: 'root-result', experiment_id: 'e', accepted: false,
+        headline: 'None of the tested setups passed validation.',
+        verification: { matched: true, new_calculations: 0 },
+        trade_resampling: { status: 'insufficient_trades', closed_trades: 2, minimum_trades: 30 },
+      },
+    })
+    render(<ResearchJourney experimentId="e" revision={1} enabled />)
+    expect(await screen.findByText('2 closed trades. At least 30 are needed to judge.')).toBeVisible()
+    expect(screen.getByText('Saved result verified on reopen. No new calculations.')).toBeVisible()
+    expect(researchJourney.start).not.toHaveBeenCalled()
   })
   it('distinguishes a repeated failed gate from unchanged origin execution', async () => {
     vi.mocked(researchJourney.prepare).mockResolvedValue({

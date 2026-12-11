@@ -157,7 +157,7 @@ class Events:
 
 @pytest.fixture
 def provider(monkeypatch):
-    from services.agent import builder
+    from services.agent import builder, chatgpt_oauth
 
     trace = {}
     model = SimpleNamespace(request_params={"other": "preserved"})
@@ -181,6 +181,7 @@ def provider(monkeypatch):
     monkeypatch.setattr(builder, "resolve_model", resolve)
     monkeypatch.setattr(builder, "build_model", lambda *a, **kw: model)
     monkeypatch.setattr(builder, "_require_agno", lambda: (FakeAgent, None, None))
+    monkeypatch.setattr(chatgpt_oauth, "status", lambda: {"access_token_expired": False})
     trace["events"] = Events(
         [
             SimpleNamespace(event="RunContent", content='{"remedy":"lower_'),
@@ -222,6 +223,19 @@ def test_one_real_provider_boundary_returns_a_validated_typed_choice_and_closes(
     }
     assert provider["events"].closed
     assert json.loads(provider["prompt"])["diagnosis"]["permitted_remedies"] == ["lower_turnover"]
+
+
+def test_official_plan_keeps_renewal_in_the_host_request_path(provider, monkeypatch):
+    from services.agent import chatgpt_oauth
+    from services.agent.research_provider import refresh_legacy_subscription
+
+    monkeypatch.delattr(chatgpt_oauth, "refresh_access_token", raising=False)
+    monkeypatch.setattr(chatgpt_oauth, "status", lambda: pytest.fail("Plan status is host-owned"))
+
+    assert not refresh_legacy_subscription()
+    assert decisions.select_decision(evidence("lower_turnover"), 7)["model_id"] == 7
+    assert provider["runs"] == 1
+    assert provider["events"].closed
 
 
 @pytest.mark.parametrize(

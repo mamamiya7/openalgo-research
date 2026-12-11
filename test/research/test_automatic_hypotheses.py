@@ -624,7 +624,7 @@ def test_v3_cached_gate_keeps_native_recipe_and_cannot_collide_with_v2():
     assert len(cache) == 2
     assert old_rows[0]["entry_condition"]["version"] != new_rows[0]["entry_condition"]["version"]
     assert new_receipt["feature_recipe"]["version"] == INDICATOR_VERSION
-    assert new_receipt["feature_recipe"]["dependency"]["version"] == "2.0.5"
+    assert new_receipt["feature_recipe"]["dependency"]["version"] == "2.4.1"
     assert old_receipt["id"] != new_receipt["id"]
     changed = deepcopy(current)
     changed["strategies"][0]["config"].update(target_pct=6, cost_bps=15)

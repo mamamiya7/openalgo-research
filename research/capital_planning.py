@@ -681,7 +681,7 @@ def selected_account_plan(
     if (
         not 1 <= capital <= MAX_NATIVE_CAPITAL
         or type(max_accounts) is not int
-        or max_accounts not in (3, 4)
+        or max_accounts not in (1, 2, 3, 4)
     ):
         raise ValueError("Selected account planning exceeds supported bounds")
     if not isinstance(entry_prices, dict) or set(entry_prices) != {row["id"] for row in selected}:
@@ -939,7 +939,7 @@ def _closed_loop_plan(
             "policy_id": selected_account_descriptor(version)["id"],
             "options": options,
             "option_estimates": estimates,
-            "estimated_capital": estimates[1],
+            "estimated_capital": estimates[min(1, len(estimates) - 1)],
             "representation_limited": any(amount > MAX_NATIVE_CAPITAL for amount in estimates),
             "request_prices": observations,
             **({"request_risks": request_risks} if version == ATR_VERSION else {}),
@@ -1392,6 +1392,7 @@ def _selected_route(value, receipt, *, tried=()):
     if (
         counts.get("whole_share_affordability")
         and index == 0
+        and len(value["options"]) > 1
         and value["options"][1]["capital"] > receipt["capital"]
     ):
         return 1

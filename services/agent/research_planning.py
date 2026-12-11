@@ -8,7 +8,11 @@ import json
 from collections.abc import Mapping
 
 from research.hands_off_plan import VERSION, compile_plan
-from services.agent.research_decision import DecisionAuthenticationExpired
+from services.agent.research_provider import (
+    DecisionAuthenticationExpired,
+    configured_model,
+    is_subscription_authentication_error,
+)
 
 MAX_PROMPT_CHARS = 64000
 MAX_RESPONSE_CHARS = 8000
@@ -134,25 +138,9 @@ def select_plan(evidence: Mapping, model_id: int) -> dict:
         raise ValueError("The complete hands-off planning evidence exceeds its context allowance")
     from services.agent import builder
 
-    resolved = builder.resolve_model(model_id)
-    if resolved.id != model_id:
-        raise ValueError("The configured hands-off model changed")
-    if resolved.litellm_id.startswith("chatgpt/"):
-        from services.agent import chatgpt_oauth
-
-        if chatgpt_oauth.status().get("access_token_expired"):
-            refreshed, _ = chatgpt_oauth.refresh_access_token()
-            if not refreshed:
-                raise DecisionAuthenticationExpired("The configured subscription needs sign-in")
-    model = builder.build_model(resolved, reasoning_effort="low")
-    model.max_tokens = MAX_OUTPUT_TOKENS
-    model.retries = 0
-    model.retry_with_guidance = False
-    model.request_params = {
-        **(model.request_params or {}),
-        "timeout": TIMEOUT_SECONDS,
-        "num_retries": 0,
-    }
+    resolved, model = configured_model(
+        model_id, max_output_tokens=MAX_OUTPUT_TOKENS, timeout_seconds=TIMEOUT_SECONDS
+    )
     agent_cls, _, _ = builder._require_agno()
     agent = agent_cls(
         model=model,
@@ -202,7 +190,9 @@ def select_plan(evidence: Mapping, model_id: int) -> dict:
                 )
     except (DecisionAuthenticationExpired, PlanningResponseError):
         raise
-    except Exception:
+    except Exception as error:
+        if is_subscription_authentication_error(error):
+            raise DecisionAuthenticationExpired("The configured subscription needs sign-in") from None
         # A transport exception can contain request headers or credentials.
         raise PlanningResponseError(
             "The configured model did not complete its bounded research plan"

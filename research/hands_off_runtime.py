@@ -11,6 +11,7 @@ from research.report_contract import fingerprint
 
 POLICY = "hands-off-fixed-signals-v1"
 MAX_CALLS = 12
+PLANNING_EVIDENCE_CHANGED = "Hands-off checkpoint planning evidence changed"
 
 
 def verify_book(book, recovery=None):
@@ -313,7 +314,7 @@ def refinement(
         authority
         and (
             record is None
-            or record.get("evidence_revision") == 2
+            or record.get("evidence_revision") in (2, 3)
             or annex
             and key in annex["rejections"]
         )
@@ -332,7 +333,10 @@ def refinement(
             **current,
             **({"feedback_evidence_ref": references[key]} if references[key] else {}),
         }
-        evidence["feedback"] = build_feedback(feedback_input, prior, start)
+        evidence["feedback"] = build_feedback(
+            feedback_input, prior, start,
+            stable_reason_order=record is None or record.get("evidence_revision") == 3,
+        )
         fields = (
             "config_id",
             "strategies",
@@ -348,7 +352,16 @@ def refinement(
         request_id = fingerprint(evidence)
     if record is not None:
         if record["request_id"] != request_id and not (annex and key in annex["rejections"]):
-            raise ValueError("Hands-off checkpoint planning evidence changed")
+            confirm = getattr(callback, "confirm_planning_prefix", None)
+            # Revision 2 rendered insert-ordered histogram maps as arrays. A
+            # persisted checkpoint sorts map keys. Compare the original sealed
+            # numerical prefix before replaying that already admitted plan.
+            if not (
+                record.get("evidence_revision") == 2 and record["phase"] == "completed"
+                and not annex and confirm
+                and confirm(references[key], fit_name, start, current, prior, reference)
+            ):
+                raise ValueError(PLANNING_EVIDENCE_CHANGED)
         if annex and key in annex["rejections"]:
             return _corrected(
                 state, book, key, record, evidence, context, callback, persist, cancelled
@@ -358,6 +371,8 @@ def refinement(
                 "An interrupted AI planning call consumed its allowance; no blind provider retry"
             )
         plan = record["plan"]
+        if record["anchor_params"] != current["trials"][anchor["trial_number"]]["params"]:
+            raise ValueError("Saved AI refinement anchor changed")
         verified = compile_plan(
             {
                 k: plan[k]
@@ -386,7 +401,7 @@ def refinement(
             "request_id": request_id,
             "phase": "requesting",
             "anchor_params": deepcopy(current["trials"][anchor["trial_number"]]["params"]),
-            **({"evidence_revision": 2} if revision else {}),
+            **({"evidence_revision": 3} if revision else {}),
         }
         book["records"][key] = record
         book["active"] = key

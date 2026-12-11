@@ -674,6 +674,7 @@ function PortfolioReport({
       {result.automatic_research && (
         <AutomaticResearchFindings
           findings={result.automatic_research}
+          shownSummary={summary}
           selectedSettings={result.experiment?.selected_strategies}
           developmentEvidence={result.development_evidence}
         />

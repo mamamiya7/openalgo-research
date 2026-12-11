@@ -1,23 +1,18 @@
 import type { Data, Layout } from 'plotly.js'
-import bar from 'plotly.js/lib/bar'
 import box from 'plotly.js/lib/box'
-import candlestick from 'plotly.js/lib/candlestick'
 import contour from 'plotly.js/lib/contour'
-import Plotly from 'plotly.js/lib/core'
 import heatmap from 'plotly.js/lib/heatmap'
 import histogram from 'plotly.js/lib/histogram'
 import parcoords from 'plotly.js/lib/parcoords'
-import scatter from 'plotly.js/lib/scatter'
 import table from 'plotly.js/lib/table'
 import { useMemo } from 'react'
-import createPlotlyComponent from 'react-plotly.js/factory'
 import type { AnalysisChart } from '@/api/portfolioResearch'
+import Plotly from '@/lib/plotly-2d'
+import Plot from '@/lib/Plot2D'
 import { useThemeStore } from '@/stores/themeStore'
 
-// This module is loaded only when an analysis chart is opened.
-Plotly.register([scatter, bar, candlestick, box, contour, heatmap, histogram, parcoords, table])
-const factory = createPlotlyComponent as any
-const Plot = (factory.default ?? factory)(Plotly)
+// Register analysis traces only when a Research analysis chart is opened.
+Plotly.register([box, contour, heatmap, histogram, parcoords, table])
 
 export default function ResearchPlot({
   chart,

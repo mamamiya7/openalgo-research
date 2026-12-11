@@ -1331,9 +1331,10 @@ def job_receipt(store, job, include_result=False, *, experiment_id=None):
     return value
 
 
-def resume(store, owner, job_id):
+def resume(store, owner, job_id, *, timed_resume=None):
     from research.connectors.registry import policy_for_request, validate_capabilities
     from services.research_candidates import guard_resume
+    from services.research_journey import deadline_elapsed, timed_root
 
     job = get_job(store, owner, job_id)
     evidence = source_for(store, owner, job.source_id)
@@ -1360,6 +1361,8 @@ def resume(store, owner, job_id):
         current = db.get(ResearchJob, job_id)
         experiment = db.get(ResearchExperiment, job_id)
         if current.status in ACTIVE:
+            if timed_resume is not None:
+                timed_resume(db)
             return job_receipt(store, current)
         if (
             current.status not in ("interrupted", "failed", "cancelled", "paused")
@@ -1383,6 +1386,13 @@ def resume(store, owner, job_id):
         )
         if count >= 4:
             raise ValueError("Research queue is full")
+        timed_journey, deadline = timed_root(db, current)
+        if timed_journey and timed_resume is None and (
+            timed_journey.phase == "time_paused" or deadline_elapsed(deadline)
+        ):
+            raise ValueError("Resume this timed study from its research plan")
+        if timed_resume is not None:
+            timed_resume(db)
         current.status, current.error, current.worker, current.updated_at = (
             "queued",
             None,

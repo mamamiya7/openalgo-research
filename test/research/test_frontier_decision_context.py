@@ -23,6 +23,17 @@ def frontier():
     }
 
 
+def test_supplemental_diagnostic_does_not_displace_checked_branches(monkeypatch):
+    core = {"experiment_frontier": frontier()}
+    core_payload = decision.prepare_evidence(core)
+    monkeypatch.setattr(
+        decision, "MAX_PROMPT_CHARS", len(core_payload) + len(decision._INSTRUCTIONS)
+    )
+    with_diagnostic = {**core, "trade_resampling": {"status": "measured", "closed_trades": 35}}
+    assert decision.prepare_evidence(with_diagnostic) == core_payload
+    assert "trade_resampling" in with_diagnostic
+
+
 def test_all_two_hundred_configuration_choices_are_lossless_without_redundant_patches():
     base = settings()
     options = []

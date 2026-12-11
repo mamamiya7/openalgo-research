@@ -339,6 +339,7 @@ function StudyWorkspace({
         <AutomaticResearchFindings
           findings={result.automatic_research}
           jobId={job.id}
+          shownSummary={result.summary}
           selectedSettings={result.experiment?.selected_strategies}
           developmentEvidence={result.development_evidence}
         />

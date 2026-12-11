@@ -845,6 +845,13 @@ def library_journey_approve(experiment_id):
     return jsonify(journey.approve_plan(store(), session["user"], experiment_id, library_body()))
 
 
+@scanner_research_bp.post("/library/experiments/<experiment_id>/journey/resume")
+def library_journey_resume(experiment_id):
+    if current_app.config.get("RESEARCH_PREVIEW"):
+        raise ValueError("Open the installed app to resume research.")
+    return jsonify(journey.resume_time_limit(store(), session["user"], experiment_id, library_body())), 202
+
+
 @scanner_research_bp.post("/library/experiments/from-job")
 def library_from_job():
     data = library_body()

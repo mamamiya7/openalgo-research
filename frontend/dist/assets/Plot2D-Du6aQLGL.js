@@ -1,0 +1,1 @@
+import{a as e,r as t}from"./rolldown-runtime-CNC7AqOf.js";import{t as n}from"./plotly-2d-CsFeMyzf.js";import{t as r}from"./factory-DFTDkUsV.js";var i=t({default:()=>o}),a=e(r(),1).default,o=(a.default??a)(n);export{i as n,o as t};

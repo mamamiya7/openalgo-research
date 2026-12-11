@@ -10,9 +10,20 @@ from test_vectorbt_portfolio import snapshot as base_snapshot
 from research.connectors import openalgo_portfolio as adapter
 from research.connectors import openalgo_runtime as runtime
 
-native = pytest.mark.skipif(
-    not runtime.status()["available"], reason="optional SDK overlay not installed"
-)
+native_status = runtime.status()
+native = pytest.mark.skipif(not native_status["available"], reason=native_status.get("reason", ""))
+
+
+def test_trade_resampling_declines_a_small_sample_before_starting_a_worker(monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("An insufficient sample must not start an SDK worker")
+
+    monkeypatch.setattr(runtime, "_run", forbidden)
+    assert runtime.trade_resampling({"summary": {"closed_trades": 2}}) == {
+        "status": "insufficient_trades",
+        "closed_trades": 2,
+        "minimum_trades": 30,
+    }
 
 
 def snapshot():
@@ -55,9 +66,49 @@ def test_metadata_only_partial_install_is_not_available(tmp_path, monkeypatch):
     monkeypatch.setattr(
         runtime.metadata,
         "distributions",
-        lambda **kw: [SimpleNamespace(metadata={"Name": "openalgo"}, version="2.2.0")],
+        lambda **kw: [
+            SimpleNamespace(metadata={"Name": "openalgo"}, version=adapter.TESTED_VERSION)
+        ],
     )
     assert runtime.status()["available"] is False
+
+
+def test_installed_sdk_must_load_and_health_is_refreshed_after_replacement(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    backend = tmp_path / "openalgo/backtest"
+    backend.mkdir(parents=True)
+    (backend / "run.py").touch()
+    extension = backend.parent / "_oaindicators.pyd"
+    extension.write_bytes(b"blocked")
+    monkeypatch.setattr(runtime, "sdk_path", lambda: tmp_path)
+    monkeypatch.setattr(runtime, "PROBE_CACHE_SECONDS", 10**12)
+    monkeypatch.setattr(
+        runtime.metadata,
+        "distributions",
+        lambda **kw: [
+            SimpleNamespace(metadata={"Name": "openalgo"}, version=adapter.TESTED_VERSION)
+        ],
+    )
+    probes = []
+
+    def probe(payload, *, timeout):
+        assert payload == {"operation": "probe"}
+        assert timeout == runtime.PROBE_SECONDS
+        contents = extension.read_bytes()
+        probes.append(contents)
+        if contents == b"blocked":
+            raise ValueError("An Application Control policy has blocked this file.")
+        return {}
+
+    monkeypatch.setattr(runtime, "_run", probe)
+    state = runtime.status()
+    assert state["available"] is False
+    assert "Application Control" in state["reason"]
+    assert runtime.status() == state
+    extension.write_bytes(b"replacement")
+    assert runtime.status()["available"] is True
+    assert probes == [b"blocked", b"replacement"]
 
 
 def test_missing_common_coverage_fails_without_inventing_prices():
@@ -124,9 +175,9 @@ def test_native_shared_account_reconciles_and_keeps_core_sdk_pin():
     prices["bars"]["AAA"][DAYS[2]] = candle(110)
     rows = [strategy("a"), strategy("b", signals=[signal("BBB")])]
     result = runtime.evaluate(rows, prices, 1000)
-    assert metadata.version("openalgo") == version == "2.0.5"
+    assert metadata.version("openalgo") == version == "2.4.1"
     assert result["execution"]["engine"] == "openalgo"
-    assert result["execution"]["engine_version"] == "2.2.0"
+    assert result["execution"]["engine_version"] == "2.3.0"
     assert result["summary"]["closed_trades"] == 2
     assert all(r["quantity"] == 4 for r in result["ledger"])
     assert sum(r["net_pnl"] for r in result["per_strategy"]) == pytest.approx(

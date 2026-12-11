@@ -75,6 +75,11 @@ def test_actual_native_format_preserves_measurements_without_accepting(native):
     assert "median_return_edge_pct" in gates["neighboring_settings"]["facts"]
     assert gates["neighboring_settings"]["thresholds"]["minimum_neighbor_pass_fraction"] == 0.75
     assert gates["higher_costs"]["facts"]["net_return_pct"] == 5
+    for key in ("overall_native", "higher_costs", "prefix_0", "prefix_1", "prefix_2"):
+        pair = gates[key]["facts"]["matched_capital_comparison"]
+        assert pair["candidate"]["net_return_pct"] == 5
+        assert pair["baseline"]["net_return_pct"] == -1
+        assert pair["delta_pp"]["net_return_pct"] == 6
     assert (
         gates["sample_and_distribution"]["thresholds"]["maximum_symbol_positive_profit_fraction"]
         == 0.5
@@ -196,6 +201,7 @@ def test_unavailable_evidence_never_exports_performance(native, kind):
 
 def test_unknown_metrics_remain_unknown_and_free_text_is_bounded(native):
     value = reject(native)
+    del value["supervisor_validation"]["operating_validation"]["matched_comparisons"]
     value["supervisor_validation"]["reasons"] = ["x" * 1000] * 5
     reseal(value)
     card = build(value)

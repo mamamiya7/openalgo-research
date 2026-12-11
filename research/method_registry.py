@@ -81,7 +81,7 @@ _SPECS = (
         "Pinned OpenAlgo Wilder RSI; mean initial gains/losses, then Wilder smoothing; native zero-loss result100 retained, including flat windows",
         ("stock_daily_close",),
         "100 prior consecutive closes; only registered period/operator/threshold tuples",
-        "openalgo.ta.rsi@2.0.5",
+        "openalgo.ta.rsi@2.4.1",
     ),
     MethodSpec(
         "bollinger",
@@ -89,7 +89,7 @@ _SPECS = (
         "Close minus selected20-session band; population variance ddof=0; multiplier2; zero-width bands unknown",
         ("stock_daily_close",),
         "20 prior consecutive closes",
-        "openalgo.ta.bbands@2.0.5",
+        "openalgo.ta.bbands@2.4.1",
     ),
     MethodSpec(
         "atr",
@@ -97,7 +97,7 @@ _SPECS = (
         "100*Wilder ATR14/last_close; first true range high-low; zero ATR is defined",
         ("stock_daily_ohlc",),
         "100 prior consecutive OHLC observations",
-        "openalgo.ta.atr@2.0.5",
+        "openalgo.ta.atr@2.4.1",
     ),
     MethodSpec(
         "relative_strength",

@@ -7,7 +7,7 @@ account admission and the global 512-attempt fence, including interrupted calls.
 from copy import deepcopy
 from math import isfinite
 
-from research.automatic_decision import conclude
+from research.automatic_decision import conclude, higher_cost_failures
 from research.automatic_decision import descriptor as decision_descriptor
 from research.automatic_design import descriptor as design_descriptor
 from research.automatic_design import reasons as design_reasons
@@ -16,10 +16,28 @@ from research.report_contract import fingerprint, settings_identity
 
 VERSION = "research-operating-validation-v1"
 BUDGET_BLOCK = "The unchanged remaining budget cannot complete all frozen validation accounts"
+COST_SCREEN = "native-after-cost-screen-v1"
 
 
 def _seal(value):
     return {**value, "id": fingerprint(value)}
+
+
+def _matched_performance(selected, baseline):
+    def measures(row):
+        summary = row["summary"]
+        net_return = summary["net_return_pct"]
+        return {
+            "net_return_pct": net_return,
+            "return_minus_drawdown_pct": net_return - summary["max_drawdown_pct"],
+        }
+
+    candidate, reference = measures(selected), measures(baseline)
+    return {
+        "candidate": candidate,
+        "baseline": reference,
+        "delta_pp": {key: value - reference[key] for key, value in candidate.items()},
+    }
 
 
 def descriptor():
@@ -66,6 +84,7 @@ def build_plan(
     validation_mode,
     remaining_accounts,
     capacity_counts=None,
+    cost_screen=False,
 ):
     """Freeze settings, account identities and periods before any new outcomes.
 
@@ -75,6 +94,8 @@ def build_plan(
     """
     if validation_mode not in ("exploratory_only", "historical_only", "chronological"):
         raise ValueError("Unknown operating validation mode")
+    if type(cost_screen) is not bool or (cost_screen and validation_mode != "exploratory_only"):
+        raise ValueError("After-cost screening belongs to exploratory continuation")
     if type(remaining_accounts) is not int or not 0 <= remaining_accounts <= 512:
         raise ValueError("Operating validation needs the remaining global account allowance")
     capital = operating_point.get("capital")
@@ -181,6 +202,7 @@ def build_plan(
         "validation_mode": validation_mode,
         "remaining_accounts": remaining_accounts,
         "capacity_counts": original_capacity_counts,
+        **({"cost_screen": True} if cost_screen else {}),
     }
     return _seal(
         {
@@ -286,6 +308,7 @@ def run(
     if not isinstance(state["reports"], dict):
         raise ValueError("The saved operating validation accounts changed")
     roles = [request["id"] for request in plan["requests"]]
+    screening = plan["inputs"].get("cost_screen", False)
     # Canonical JSON sorts object keys; the prefix is defined by frozen request
     # IDs, never dictionary insertion order after saving and reopening.
     if set(state["reports"]) != set(roles[: len(state["reports"])]):
@@ -303,6 +326,11 @@ def run(
         != fingerprint({k: v for k, v in state["conclusion"].items() if k != "id"})
         or len(state["reports"]) < len(roles)
         and state["conclusion"].get("outcome") != "blocked"
+        and not (
+            screening and len(state["reports"]) == 3
+            and state["conclusion"].get("cost_screen", {}).get("version") == COST_SCREEN
+            and state["conclusion"].get("outcome") == "rejected"
+        )
     ):
         raise ValueError("The saved operating validation conclusion changed")
 
@@ -390,6 +418,28 @@ def run(
             row = _row(report, request, audit)
         rows[request["role"]] = row
         reports[request["role"]] = report
+        if screening and request["role"] == "cost_baseline" and len(state["reports"]) == 3:
+            failures = higher_cost_failures(rows["cost_selected"], row)
+            # The same mandatory cost check can reject early. A pass only
+            # admits the other accounts, using these exact reports again.
+            if failures:
+                return finish({
+                    "outcome": "rejected",
+                    "historically_validated": False,
+                    "reasons": ["The chosen rules did not survive higher transaction costs"],
+                    "diagnostics": [],
+                    "accounts": 3,
+                    "capacity_counts": deepcopy(plan["capacity_counts"]),
+                    "cost_screen": {
+                        "version": COST_SCREEN,
+                        "passed": False,
+                        "reasons": failures,
+                        "matched_capital_comparison": _matched_performance(rows["cost_selected"], row),
+                        "summary": deepcopy(rows["cost_selected"]["summary"]),
+                        "remaining_checks_not_run": len(roles) - 3,
+                    },
+                    "reused_selected_report_id": state["selected_report_id"],
+                })
     failures = design_reasons(selected, design_descriptor())
     if selected["portfolio_constraint_evidence"].get("status") != "supported":
         failures.append("The operating point lacks supported native constraints")
@@ -399,6 +449,20 @@ def run(
     ):
         failures.append("A matched-capital baseline lacks supported native constraints")
     diagnostics = []
+    matched_comparisons = {}
+    # A finished checkpoint created before this evidence field must still replay
+    # to its original exact receipt. Only the exploratory planning surface uses it.
+    if not strict and (state["conclusion"] is None or "matched_comparisons" in state["conclusion"]):
+        matched_comparisons = {
+            "overall_native": _matched_performance(selected, rows["full_baseline"]),
+            "higher_costs": _matched_performance(rows["cost_selected"], rows["cost_baseline"]),
+            **{
+                f"prefix_{i}": _matched_performance(
+                    rows[f"window_{i}_normal_selected"], rows[f"window_{i}_normal_baseline"]
+                )
+                for i in range(3)
+            },
+        }
     for i in range(3):
         for kind in ("normal", "stress") if strict else ("normal",):
             row, baseline = rows[f"window_{i}_{kind}_selected"], rows[f"window_{i}_{kind}_baseline"]
@@ -464,6 +528,7 @@ def run(
             "decision": decision,
             "chronological": chronological,
             "diagnostics": diagnostics,
+            **({"matched_comparisons": matched_comparisons} if matched_comparisons else {}),
             "accounts": len(state["reports"]),
             "reused_selected_report_id": state["selected_report_id"],
         }

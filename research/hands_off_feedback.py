@@ -217,7 +217,7 @@ def _grid(plan, anchor, configurations):
     }
 
 
-def _compact(candidate, anchor, numbers):
+def _compact(candidate, anchor, numbers, *, stable_reason_order):
     if not isinstance(candidate, dict) or not isinstance(candidate.get("summary"), dict):
         raise ValueError("Feedback is missing a measured account summary")
     strategies = _settings(candidate.get("strategies"))
@@ -258,14 +258,15 @@ def _compact(candidate, anchor, numbers):
                 )
             ):
                 raise ValueError("Feedback skipped reasons need bounded complete text and counts")
-            projected["skipped_reasons"] = [
-                {"reason": reason, "count": count} for reason, count in histogram.items()
-            ]
+            items = histogram.items()
+            if stable_reason_order:
+                items = sorted(items, key=lambda item: (-item[1], item[0]))
+            projected["skipped_reasons"] = [{"reason": reason, "count": count} for reason, count in items]
         row[key] = _small(projected) if projected is not None else None
     return row
 
 
-def build_feedback(current, prior_records, prefix_end):
+def build_feedback(current, prior_records, prefix_end, *, stable_reason_order=True):
     """Return all actual distinct accounts for each prior AI block in one fit.
 
     ``current`` is that fit's checkpoint, not the whole multi-fit study. For an
@@ -350,7 +351,8 @@ def build_feedback(current, prior_records, prefix_end):
             reused += trial["reused"]
         plan = record["plan"]
         anchor = _settings(plan["strategies"]) if plan.get("strategies") else []
-        rows = [_compact(candidates[key], anchor, numbers) for key, numbers in groups.items()]
+        rows = [_compact(candidates[key], anchor, numbers, stable_reason_order=stable_reason_order)
+                for key, numbers in groups.items()]
         for row in rows:
             row["proposal_sources"] = sources[row["config_id"]]
         block = {
@@ -519,6 +521,20 @@ def build_feedback(current, prior_records, prefix_end):
         result["metric_schemas"] = schemas
         result["metric_encoding"] = (
             "Each metric object's schema indexes metric_schemas; pair those exact field names with its aligned values. No metric values are omitted or rounded. Null is an actual recorded null; absent fields are absent from that schema."
+        )
+    if len(json.dumps(result, separators=(",", ":"), allow_nan=False).encode()) > MAX_BYTES:
+        for block in blocks:
+            rows = block["configurations"]
+            if not rows:
+                continue
+            fields = list(rows[0])
+            if any(row.keys() != rows[0].keys() for row in rows):
+                raise ValueError("Feedback configuration rows do not share their expected fields")
+            block["configuration_row_fields"] = fields
+            block["configurations"] = [[row[field] for field in fields] for row in rows]
+        result["configuration_row_encoding"] = (
+            "Pair each configuration row's aligned values with its block's "
+            "configuration_row_fields. Each column carries the original value exactly."
         )
     if len(json.dumps(result, separators=(",", ":"), allow_nan=False).encode()) > MAX_BYTES:
         raise ValueError("Feedback aggregate exceeds its bounded model input")

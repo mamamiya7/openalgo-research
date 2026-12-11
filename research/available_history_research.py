@@ -277,9 +277,12 @@ def run(
             "Statistical confidence claims",
         ],
     }
+    portfolio = deepcopy(evidence["portfolio"])
+    if state.get("initial_funding"):
+        portfolio["capital"] = report["summary"]["initial_capital"]
     result.update(
-        portfolio=deepcopy(evidence["portfolio"]),
-        config={"initial_capital": evidence["portfolio"]["capital"]},
+        portfolio=portfolio,
+        config={"initial_capital": portfolio["capital"]},
         source={
             "interval": evidence["snapshot"]["provenance"]["interval"],
             "provider": "OpenAlgo Historify",

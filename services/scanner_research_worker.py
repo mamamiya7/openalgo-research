@@ -251,6 +251,12 @@ def _run_one(store, token, stop_requested=None):
         job.status, job.worker, job.updated_at = "running", token, time.time()
         experiment = db.get(ResearchExperiment, job.id)
     kind = experiment.kind if experiment else "backtest"
+    deadline = None
+    if kind == "portfolio_optimize":
+        from services.research_journey import deadline_elapsed, timed_root
+
+        with store.sessions() as db:
+            _, deadline = timed_root(db, job)
     spec = json.loads(experiment.specification) if experiment else {}
     saved = None
     policy = POLICY_VERSION
@@ -388,10 +394,26 @@ def _run_one(store, token, stop_requested=None):
         return True
 
     def calculation_boundary():
+        nonlocal deadline
         # No engine call has started at this boundary. Its existing checkpoint
         # already contains all admitted work, including an empty frozen seed.
         if stop_requested and stop_requested():
             raise Interrupted("Worker shutdown requested")
+        if deadline is not None and deadline_elapsed(deadline):
+            with store.sessions.begin() as db:
+                db.execute(
+                    update(ResearchJob)
+                    .where(
+                        ResearchJob.id == job.id,
+                        ResearchJob.worker == token,
+                        ResearchJob.status == "running",
+                        select(ResearchWorker.id)
+                        .where(ResearchWorker.id == 1, ResearchWorker.token == token)
+                        .exists(),
+                    )
+                    .values(status="pausing")
+                )
+            deadline = None
         # Replaying admitted proposals changes no state. Read both live fences
         # together, without reserving SQLite's sole writer on every proposal.
         with store.sessions() as db:
@@ -849,6 +871,21 @@ def _run_one(store, token, stop_requested=None):
                 {"parent_result_artifact": parent_result_artifact} if parent_result_artifact else {}
             ),
         }
+        validation = result.get("supervisor_validation", {})
+        if kind in ("portfolio_backtest", "portfolio_optimize") and (
+            (result.get("automatic_research") and not validation)
+            or (
+                validation.get("outcome") in ("validated", "rejected")
+                and not validation.get("no_effect")
+            )
+        ):
+            from research.connectors.openalgo_runtime import trade_resampling
+
+            diagnostic = trade_resampling(
+                result, check_cancelled=lambda: progress(99, 100, check_storage=False)
+            )
+            if diagnostic:
+                bundle["trade_resampling"] = diagnostic
         digest = save_artifact(store, bundle)
         result_display = None
         if kind in ("portfolio_backtest", "portfolio_optimize"):

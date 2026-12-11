@@ -179,6 +179,28 @@ def test_expired_subscription_fails_without_starting_a_model_run(monkeypatch):
     assert capture["calls"] == 0
 
 
+def test_official_plan_authentication_failure_is_sanitized(monkeypatch):
+    from services.agent import chatgpt_oauth
+
+    class PlanAuthError(RuntimeError):
+        pass
+
+    def fails():
+        yield SimpleNamespace(event="Ignored")
+        raise PlanAuthError("private provider details")
+
+    capture = provider(monkeypatch, [], model_name="chatgpt/configured")
+    capture["stream"].values = fails()
+    monkeypatch.delattr(chatgpt_oauth, "refresh_access_token", raising=False)
+    monkeypatch.setattr(chatgpt_oauth, "ChatGptOAuthError", PlanAuthError, raising=False)
+
+    with pytest.raises(planner.DecisionAuthenticationExpired, match="needs sign-in") as caught:
+        planner.select_plan({"planning_context": context()}, 7)
+    assert "private provider details" not in str(caught.value)
+    assert capture["calls"] == 1
+    assert capture["stream"].closed
+
+
 def test_changed_resolved_model_is_never_silently_substituted(monkeypatch):
     capture = provider(monkeypatch, completed(proposal()), model_id=8)
     with pytest.raises(ValueError, match="model changed"):

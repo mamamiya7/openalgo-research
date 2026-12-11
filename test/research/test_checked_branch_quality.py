@@ -46,14 +46,21 @@ def third(fixture, plan, *, pending=False):
 
     def append(state):
         proposal = deepcopy(state["proposals"][-1])
-        proposal.update(id="3" * 64, job_id=job_id, spent=14, completed=14,
-                        outcome=None if pending else "rejected")
+        proposal.update(
+            id="3" * 64,
+            job_id=job_id,
+            spent=14,
+            completed=14,
+            outcome=None if pending else "rejected",
+        )
         proposal["settings"][0]["config"]["hold_sessions"] = 9
         state["proposals"].append(proposal)
         state["experiment_policy"] = supervisor.EXPERIMENT_POLICY
 
     change(fixture, plan, append)
-    fixture.jobs[job_id] = SimpleNamespace(id=job_id, owner=OWNER, status="queued", result_artifact=None)
+    fixture.jobs[job_id] = SimpleNamespace(
+        id=job_id, owner=OWNER, status="queued", result_artifact=None
+    )
     complete(fixture, plan, job_id)
     return job_id
 
@@ -66,11 +73,15 @@ def test_frontier_exposes_older_strict_gate_improvement_without_selecting_or_spe
     measured(fixture, first, reject(native))
     measured(fixture, recent, reject(native, cost=True, prefix=True, design=True))
     # Both branches have an affordable untested setting; the recent one is worse.
-    fixture.artifacts[fixture.jobs[recent].result_artifact]["result"]["strategies"][0]["config"]["hold_sessions"] = 7
+    fixture.artifacts[fixture.jobs[recent].result_artifact]["result"]["strategies"][0]["config"][
+        "hold_sessions"
+    ] = 7
     # Rebind after changing the fixture's declared complete configuration.
     measured(fixture, recent, reject(native, cost=True, prefix=True, design=True))
     before = current(fixture, plan)
-    after = supervisor.resume_frontier(fixture.store, OWNER, plan["id"], conversation_id=CONVERSATION)
+    after = supervisor.resume_frontier(
+        fixture.store, OWNER, plan["id"], conversation_id=CONVERSATION
+    )
     # The complete frontier leaves branch choice to the model. Reading it must
     # not silently replace the selected seed, even when an older branch has
     # stronger complete development checks.
@@ -81,8 +92,7 @@ def test_frontier_exposes_older_strict_gate_improvement_without_selecting_or_spe
     assert after["automation"] == before["automation"]
     assert not after.get("frontier_transitions")
     cards = {
-        branch["job_id"]: branch["scorecard"]
-        for branch in after["experiment_frontier"]["branches"]
+        branch["job_id"]: branch["scorecard"] for branch in after["experiment_frontier"]["branches"]
     }
     assert cards[first]["eligible"] and cards[recent]["eligible"]
     assert cards[first]["evidence_count"] == cards[recent]["evidence_count"] == 13
@@ -103,8 +113,11 @@ def test_worse_new_result_does_not_displace_stronger_checked_seed(checked_branch
     measured(fixture, incoming, reject(native, cost=True, prefix=True, design=True))
 
     def running(state):
-        state.update(status="running", latest_seed_job_id=first,
-                     latest_source_result_artifact=fixture.jobs[first].result_artifact)
+        state.update(
+            status="running",
+            latest_seed_job_id=first,
+            latest_source_result_artifact=fixture.jobs[first].result_artifact,
+        )
 
     change(fixture, plan, running)
     before = current(fixture, plan)
@@ -119,8 +132,21 @@ def test_worse_new_result_does_not_displace_stronger_checked_seed(checked_branch
 def test_model_receives_recorded_neighbor_counts_not_just_rejected_label(checked_branches, native):
     fixture, plan, first, last = checked_branches
     measured(fixture, first, reject(native))
-    change(fixture, plan, lambda state: state.update(experiment_policy=supervisor.EXPERIMENT_POLICY))
+    fixture.artifacts[fixture.jobs[first].result_artifact]["trade_resampling"] = {
+        "status": "measured",
+        "closed_trades": 35,
+        "minimum_trades": 30,
+        "sdk_version": "2.3.0",
+        "simulations": 200,
+        "profitable_paths_pct": 87.0,
+        "return_p05_pct": -1.25,
+    }
+    change(
+        fixture, plan, lambda state: state.update(experiment_policy=supervisor.EXPERIMENT_POLICY)
+    )
     value = automation._evidence(fixture.store, OWNER, current(fixture, plan))
+    assert value["trade_resampling"]["job_id"] == first
+    assert value["trade_resampling"]["return_p05_pct"] == -1.25
     entry = value["configuration_context"]["previous"][0]
     # The bounded model context stores each complete scorecard once in the
     # frontier. History must point to the exact branch rather than replace the
@@ -128,9 +154,7 @@ def test_model_receives_recorded_neighbor_counts_not_just_rejected_label(checked
     assert entry["validation_scorecard_ref"] == {"frontier_branch_job_id": first}
     assert "validation_scorecard" not in entry
     branch = next(
-        branch
-        for branch in value["experiment_frontier"]["branches"]
-        if branch["job_id"] == first
+        branch for branch in value["experiment_frontier"]["branches"] if branch["job_id"] == first
     )
     assert branch["result_artifact"] == fixture.jobs[first].result_artifact
     card = branch["scorecard"]
@@ -138,4 +162,4 @@ def test_model_receives_recorded_neighbor_counts_not_just_rejected_label(checked
     assert card["evidence_count"] == 13
     neighbors = next(row for row in card["checks"] if row["key"] == "neighboring_settings")
     assert neighbors["facts"]["passing"] == 2 and neighbors["facts"]["tested"] == 4
-    assert neighbors["thresholds"]["minimum_neighbor_pass_fraction"] == .75
+    assert neighbors["thresholds"]["minimum_neighbor_pass_fraction"] == 0.75

@@ -1,6 +1,7 @@
 # Optional OpenAlgo Rust engine
 
-Development addition, 15 November 2026. Not part of the published preview.38 ZIP.
+The optional engine shipped in preview.39 with SDK 2.2.0. The development
+checkout now qualifies SDK 2.3.0 for the same supported account settings.
 VectorBT remains the default and the calculation engine for automatic research.
 The v16 programme remains 408 proposals within 512 accounts, with its existing
 validation gates. No automatic plan is redirected to the preview engine.
@@ -14,9 +15,11 @@ From this checkout, run the optional installer with the application's Python:
 .\.venv\Scripts\python.exe tools/install_openalgo_backtest.py --check
 ```
 
-The SDK 2.2.0 overlay lives under ignored `research_data/openalgo-backtest-sdk`.
+The SDK 2.3.0 overlay lives under ignored `research_data/openalgo-backtest-sdk-2.3.0`.
+Versioned directories let this checkout run beside an existing 2.2.0 installation.
 It reuses the app's installed dependencies in a separate calculation process.
-The main `openalgo==2.0.5` requirement and environment are unchanged. Setup
+OpenAlgo 2.0.4.0 uses `openalgo==2.4.1` in the host environment. Research still
+pins its offline backtest worker to the qualified 2.3.0 overlay. Setup
 refuses to overwrite a nonempty incompatible overlay. `--check` exercises a
 native Rust import offline. A missing installation remains visible with a setup
 reason under portfolio **More settings → Backtesting engine**.
@@ -50,6 +53,13 @@ partitioning, candidate validation, budgets and exact saved replay remain in
 the native orchestration layer.
 
 ## Accounting and saved evidence
+
+On the saved ABB qualification case (two signals, five sessions), SDK 2.3.0
+matched 2.2.0 exactly on trade records, equity, account totals and strategy
+attribution. The new result reopened with evaluation disabled. The engine
+still rejects overlapping same-symbol holds. Upstream walk-forward and
+robustness tools are candidates for separate evaluation against our validation
+rules. The adapter continues to use frozen prices and the existing validation.
 
 The SDK exposes accrued per-fill/per-trade costs and a separately settled daily
 contract note. These differ due to daily tax rounding. Preserve both raw native

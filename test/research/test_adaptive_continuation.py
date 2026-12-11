@@ -475,6 +475,29 @@ def test_model_safety_limit_is_reported_separately_from_native_budget(stopped, m
     assert not fixture.submissions
 
 
+def test_model_preflight_does_not_reserve_an_unavailable_model(stopped, monkeypatch):
+    from services.agent import builder
+
+    fixture, plan = stopped
+    resume(fixture, plan)
+    enable_worker(fixture, monkeypatch)
+    before = current(fixture, plan)
+
+    def unavailable(_model):
+        raise builder.MissingCredential("Sign in again")
+
+    monkeypatch.setattr(builder, "resolve_model", unavailable)
+    assert automation.run_one(
+        fixture.store, "adaptive-worker", choose=lambda *a: pytest.fail("No provider call")
+    )
+    result = current(fixture, plan)
+    assert result["automatic_phase"] == "stopped"
+    assert result["stopping"]["kind"] == "model_unavailable"
+    assert result["automation"]["calls_spent"] == before["automation"]["calls_spent"]
+    assert result["remaining_accounts"] == before["remaining_accounts"]
+    assert not fixture.submissions
+
+
 def test_rejected_native_result_automatically_tests_a_different_registered_change(
     stopped, monkeypatch
 ):

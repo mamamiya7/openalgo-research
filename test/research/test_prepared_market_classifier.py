@@ -173,18 +173,18 @@ def test_sdk_pin_is_verified_before_scope_and_other_threads_still_check(monkeypa
 
     def version(name):
         calls.append(name)
-        return "2.0.5"
+        return "2.4.1"
 
     monkeypatch.setattr(indicators.metadata, "version", version)
     with indicators._pinned_runtime():
         for _ in range(5):
-            assert indicators.runtime_version() == "2.0.5"
+            assert indicators.runtime_version() == "2.4.1"
         assert len(calls) == 1
         with ThreadPoolExecutor(max_workers=1) as executor:
             copied = copy_context()
-            assert executor.submit(copied.run, indicators.runtime_version).result(10) == "2.0.5"
+            assert executor.submit(copied.run, indicators.runtime_version).result(10) == "2.4.1"
         assert len(calls) == 2
-    assert indicators.runtime_version() == "2.0.5"
+    assert indicators.runtime_version() == "2.4.1"
     assert len(calls) == 3
     monkeypatch.setattr(indicators.metadata, "version", lambda name: "unsupported")
     with pytest.raises(ValueError, match="recorded OpenAlgo SDK"):
@@ -212,7 +212,7 @@ def test_nested_scopes_and_exception_restore_runtime_and_catalogue_context(monke
                 raise RuntimeError("interrupted")
         assert expanded._prepared_catalogue.get() is outer
         assert expanded.catalog() == catalogue
-        assert indicators.runtime_version() == "2.0.5"
+        assert indicators.runtime_version() == "2.4.1"
         assert len(reads) == entered + 1
     assert expanded._prepared_catalogue.get() is None
     assert indicators._runtime_pin.get() is None

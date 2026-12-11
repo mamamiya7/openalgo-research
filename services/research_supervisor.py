@@ -25,6 +25,7 @@ DECISION_CATALOG_VERSION = "executable-development-remedies-v5"
 EXPERIMENT_POLICY = "evidence-candidates-v1"
 CONCRETE_EXPERIMENT_LIMIT = 4  # one native feasibility repair + three bounded model choices
 ADAPTIVE_POLICY = "adaptive-feedback-v1"
+FEASIBILITY_FIRST = "feasibility-and-cost-first-v1"
 # Matches the bounded candidate/memory ledger. Numerical work is independently
 # limited to the original512 accounts and requires the entire validation reserve.
 ADAPTIVE_EXPERIMENT_LIMIT = 24
@@ -368,7 +369,7 @@ def _diagnosis(report, *, exclusions=None):
     decision = validation.get("decision", findings.get("decision", {}))
     checks = decision.get("checks", [])
     planning = findings.get("capital_planning", {})
-    counts = decision.get("capital_diagnosis") or planning.get("diagnosis", {}).get(
+    counts = decision.get("capital_diagnosis") or validation.get("capacity_counts") or planning.get("diagnosis", {}).get(
         "categories", {}
     )
     # Native decision reports carry a diagnosis envelope; older exact reports
@@ -395,7 +396,7 @@ def _diagnosis(report, *, exclusions=None):
             "fixed_limits": {k: counts.get(k, 0) for k in ("position_limit", "liquidity_limit")},
             "feasibility_only": True,
         }
-    if any(c.get("kind") == "higher_costs" and not c.get("passed") for c in checks):
+    if validation.get("cost_screen") or any(c.get("kind") == "higher_costs" and not c.get("passed") for c in checks):
         routes.append("lower_turnover")
     design = report.get("automatic_design") or findings.get("automatic_design", {}).get(
         "selected", {}
@@ -643,6 +644,8 @@ def open_supervisor(
             }
             if context:
                 state.update(research_context=context, study_memory=memory)
+                if continuation_policy == ADAPTIVE_POLICY and context.get("flow"):
+                    state["screening_policy"] = FEASIBILITY_FIRST
             if exclusions is not None:
                 state["frozen_exclusions"] = exclusions
             if experiment_policy == EXPERIMENT_POLICY:
@@ -792,7 +795,7 @@ def status(store, owner, supervisor_id, *, conversation_id):
     return result
 
 
-def _structural_sample_stop(recipe, context):
+def fixed_signal_sample_bounds(recipe, context):
     """A fixed signal row can create at most one native portfolio entry.
 
     Use only sealed, pre-outcome facts under the fixed-signal VectorBT contract.
@@ -819,13 +822,22 @@ def _structural_sample_stop(recipe, context):
         or preflight.get("id") != fingerprint({k: v for k, v in preflight.items() if k != "id"})
         or type(count) is not int
         or count < 0
-        or count >= policy["minimum_closed_trades"]
     ):
+        return None
+    return count, policy["minimum_closed_trades"]
+
+
+def _structural_sample_stop(recipe, context):
+    bounds = fixed_signal_sample_bounds(recipe, context)
+    if bounds is None:
+        return None
+    count, minimum = bounds
+    if count >= minimum:
         return None
     return (
         f"Only {count} fixed signal opportunities are available, so at most {count} "
         f"closed trades are possible; unchanged validation requires at least "
-        f"{policy['minimum_closed_trades']}. Capital, trade size and holding/exit "
+        f"{minimum}. Capital, trade size and holding/exit "
         "changes cannot create additional signals. More signal data is required; "
         "no setup was validated."
     )
@@ -867,7 +879,22 @@ def _experiment_catalog(report, recipe, current):
             + "; no new setup was validated. Frozen source exclusions remain excluded."
         )
         return catalog
-    elif recipe.get("validation_mode") != "exploratory_only":
+    findings = report.get("automatic_research", {})
+    operating = report.get("supervisor_validation", {}).get(
+        "operating_validation", findings.get("operating_validation", {})
+    )
+    if current.get("screening_policy") == FEASIBILITY_FIRST and operating.get("outcome") == "blocked":
+        before = len(catalog["options"])
+        catalog["options"] = [o for o in catalog["options"] if o["remedy"] == "funding_and_size"]
+        if before != len(catalog["options"]):
+            catalog["unavailable"].append({
+                "method": "performance_refinement",
+                "reason_code": "funding_first",
+                "reason": "This origin failed native capacity checks. Establish a feasible account before testing its performance settings.",
+            })
+        if not catalog["options"]:
+            catalog["stop_reason"] = "This origin has no remaining supported funding or sizing repair."
+    if recipe.get("validation_mode") != "exploratory_only":
         before = len(catalog["options"])
         catalog["options"] = [o for o in catalog["options"] if o["remedy"] == "funding_and_size"]
         if before and not catalog["options"]:
@@ -1716,6 +1743,8 @@ def propose(
         "remedy": remedy,
         "settings": settings,
         "source_result_artifact": origin_artifact,
+        **({"screening_policy": FEASIBILITY_FIRST}
+           if current.get("screening_policy") == FEASIBILITY_FIRST else {}),
         **(
             {"capital_policy_version": current["capital_policy_version"]}
             if current.get("capital_policy_version")
@@ -1761,6 +1790,8 @@ def propose(
             "source_result_artifact": origin_artifact,
             "job_id": None,
             "outcome": None,
+            **({"screening_policy": FEASIBILITY_FIRST}
+               if state.get("screening_policy") == FEASIBILITY_FIRST else {}),
             **(
                 {"capital_policy_version": current["capital_policy_version"]}
                 if current.get("capital_policy_version")

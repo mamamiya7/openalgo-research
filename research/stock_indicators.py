@@ -19,7 +19,7 @@ from research.market_series import fingerprint
 
 FEATURE_VERSION = "research-stock-indicators-v1"
 ENTRY_VERSION = "research-stock-entry-conditions-v2"
-TESTED_SDK_VERSION = "2.0.5"
+TESTED_SDK_VERSION = "2.4.1"
 SMOOTHING_OBSERVATIONS = 100
 _runtime_pin = ContextVar("research_owned_indicator_runtime", default=None)
 
@@ -36,9 +36,9 @@ def _installed_runtime_version():
     try:
         installed = metadata.version("openalgo")
     except metadata.PackageNotFoundError as error:
-        raise ValueError("Stock indicators require OpenAlgo SDK 2.0.5") from error
+        raise ValueError("Stock indicators require OpenAlgo SDK 2.4.1") from error
     if installed != TESTED_SDK_VERSION:
-        raise ValueError("Stock indicators require their recorded OpenAlgo SDK 2.0.5")
+        raise ValueError("Stock indicators require their recorded OpenAlgo SDK 2.4.1")
     return installed
 
 

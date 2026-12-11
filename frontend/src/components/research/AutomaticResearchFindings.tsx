@@ -7,6 +7,7 @@ import type {
   WalkForwardFindings,
 } from '@/api/portfolioResearch'
 import { AnalysisFigure } from './AnalysisCharts'
+import { hasHistoricalBacktest, HistoricalBacktestOutcome } from './HistoricalBacktestOutcome'
 import { MarketSuitability } from './MarketSuitability'
 import { MethodCoverage } from './MethodCoverage'
 import { researchDates, strategyRuleSummary } from './researchPresentation'
@@ -579,11 +580,13 @@ export function AutomaticResearchFindings({
   jobId,
   selectedSettings,
   developmentEvidence,
+  shownSummary,
 }: {
   findings: Findings
   jobId?: string
   selectedSettings?: PortfolioSettings[]
   developmentEvidence?: DevelopmentEvidenceMetadata
+  shownSummary?: Record<string, unknown>
 }) {
   if (!Array.isArray(findings.checks)) {
     return (
@@ -696,6 +699,14 @@ export function AutomaticResearchFindings({
                       ? 'Checked on later dates and with higher trading costs.'
                       : 'Best settings found on the available research dates.'}
           </p>
+          {hasHistoricalBacktest(shownSummary) && (
+            <dl aria-label="Historical backtest outcome" className="pt-2 text-sm">
+              <HistoricalBacktestOutcome
+                label={findings.selected_is_baseline ? 'Original setup' : 'Shown setup'}
+                summary={shownSummary}
+              />
+            </dl>
+          )}
           {historyAvailability && <ResearchHistoryScope availability={historyAvailability} />}
           {findings.decision && (
             <ResearchDecision

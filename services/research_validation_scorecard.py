@@ -282,6 +282,50 @@ def _initial_feedback(report, unavailable):
     }
 
 
+def verified_cost_screen(report):
+    from research.operating_validation import COST_SCREEN
+
+    validation = report.get("supervisor_validation", {})
+    operating = validation.get("operating_validation", {})
+    screen = operating.get("cost_screen", {})
+    if (
+        screen.get("version") != COST_SCREEN
+        or screen.get("passed") is not False
+        or validation.get("outcome") != "rejected"
+        or operating.get("outcome") != "rejected"
+        or validation.get("historically_validated") is not False
+        or operating.get("historically_validated") is not False
+        or operating.get("id") != fingerprint({k: v for k, v in operating.items() if k != "id"})
+        or validation.get("id") != fingerprint({k: v for k, v in validation.items() if k != "id"})
+    ):
+        return None
+    return screen
+
+
+def _screened_feedback(report, unavailable):
+    screen = verified_cost_screen(report)
+    if screen is None:
+        raise ValueError("No verified higher-cost rejection")
+    return {
+        **unavailable,
+        "feedback_available": True,
+        "evidence_kind": "after_cost_screen",
+        "summary": _summary(report["summary"]),
+        "checks": [{
+            "key": "higher_costs",
+            "passed": False,
+            "facts": {
+                **_summary(screen["summary"]),
+                "matched_capital_comparison": screen["matched_capital_comparison"],
+            },
+            "thresholds": {"matched_baseline_improvement_required": True},
+            "reasons": _reasons(screen["reasons"]),
+        }],
+        "failed_gate_keys": ["higher_costs"],
+        "unavailable_reason": "The mandatory higher-cost check failed. Other checks were not run.",
+    }
+
+
 def build(report):
     """Summarize only completed exploratory checks; preserve every gate result."""
     unavailable = {
@@ -298,20 +342,42 @@ def build(report):
             report
         )
     except (ValueError, TypeError, KeyError, AttributeError):
-        try:
-            return _initial_feedback(report, unavailable)
-        except (ValueError, TypeError, KeyError, AttributeError):
-            pass
+        for partial in (_screened_feedback, _initial_feedback):
+            try:
+                return partial(report, unavailable)
+            except (ValueError, TypeError, KeyError, AttributeError):
+                continue
         return {
             **unavailable,
             "unavailable_reason": "Completed exploratory native measurements unavailable",
         }
 
+    comparisons = operating.get("matched_comparisons")
+
     def gate(key, passed, facts=None, thresholds=None, reasons=None):
+        comparison = comparisons.get(key) if isinstance(comparisons, dict) else None
+        facts = dict(facts or {})
+        fields = {"net_return_pct", "return_minus_drawdown_pct"}
+        if (
+            isinstance(comparison, dict)
+            and set(comparison) == {"candidate", "baseline", "delta_pp"}
+            and all(
+                isinstance(part, dict) and set(part) == fields and all(map(_number, part.values()))
+                for part in comparison.values()
+            )
+            and all(
+                comparison["delta_pp"][field]
+                == comparison["candidate"][field] - comparison["baseline"][field]
+                for field in fields
+            )
+        ):
+            facts["matched_capital_comparison"] = {
+                name: dict(values) for name, values in comparison.items()
+            }
         return {
             "key": key,
             "passed": passed,
-            "facts": facts or {},
+            "facts": facts,
             "thresholds": thresholds or {},
             "reasons": _reasons(reasons),
         }

@@ -54,7 +54,7 @@ def test_catalog_identity_portable_markers_and_pinned_recipe():
     assert len(choices) == len({row["id"] for row in choices}) == 23
     assert len({row["family"] for row in choices}) == 8
     assert choices[:18] == indicators.catalog()
-    assert relative.runtime_version() == "2.0.5"
+    assert relative.runtime_version() == "2.4.1"
     assert relative.recipe()["benchmark"] == relative.BENCHMARK_DESCRIPTOR
     assert (
         "not stock return minus benchmark return"

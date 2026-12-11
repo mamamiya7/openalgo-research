@@ -14,6 +14,7 @@ VERSION = "research-attempt-budget-v1"
 MAX_ATTEMPTS = 512
 MAX_LOST_ATTEMPTS = 64
 MAX_COUNTS_BYTES = 4 * 1024 * 1024
+AVAILABLE_HISTORY_RESERVES = (13, 14, 15, 16, 17, 23, 24, 25, 26)
 FIELDS = {
     "version",
     "identity",
@@ -143,7 +144,7 @@ def attempt_reserver(
             # planning accounts. A larger reserve only restricts admission;
             # the immutable total and lost-attempt bounds remain unchanged.
             or type(reserve) is not int
-            or reserve not in (0, 2, 3, 4, 5, 13, 17, 26)
+            or reserve not in (0, 1, 2, 3, 4, 5, *AVAILABLE_HISTORY_RESERVES)
         ):
             raise ValueError("Research attempt admission changed its recorded accounting")
         with store.sessions.begin() as db:
@@ -162,17 +163,21 @@ def attempt_reserver(
             receipt = db.get(ResearchExperiment, job_id)
             if receipt is None or receipt.identity != identity:
                 raise ValueError("Research attempt admission belongs to different frozen inputs")
-            if reserve in (13, 17, 26):
-                # The frozen v3 programme also retains thirteen operating
-                # challenges: search holds26, decision17, planning13, then
-                # operating validation spends its own slots. No extra total
-                # attempts or lost-attempt refunds are admitted.
+            if reserve == 1 or reserve in AVAILABLE_HISTORY_RESERVES:
+                # The search and decision reserves shrink by the number of
+                # funding probes already charged before the first trial. The
+                # thirteen operating challenges remain reserved until validation.
                 specification = _counts(receipt.specification)
                 portfolio = specification.get("portfolio")
                 automatic = (
                     portfolio.get("automatic_research") if isinstance(portfolio, dict) else None
                 )
-                if not isinstance(automatic, dict) or any(
+                if reserve == 1:
+                    if not isinstance(automatic, dict) or (
+                        automatic.get("version"), automatic.get("action_policy")
+                    ) != ("automatic-hypotheses-v16", "automatic_actions_v3"):
+                        raise ValueError("Research attempt admission changed its recorded accounting")
+                elif not isinstance(automatic, dict) or any(
                     automatic.get(key) != value
                     for key, value in (
                         ("version", "automatic-hypotheses-v16"),
@@ -184,7 +189,7 @@ def attempt_reserver(
                     raise ValueError(
                         "Decision account reservation needs its frozen research policy"
                     )
-                if reserve in (17, 26) and automatic.get("action_policy") != "automatic_actions_v3":
+                if reserve != 13 and automatic.get("action_policy") != "automatic_actions_v3":
                     raise ValueError(
                         "Operating validation reservation needs its frozen v3 action policy"
                     )

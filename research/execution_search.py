@@ -429,7 +429,7 @@ def axes(specification):
     return result
 
 
-def apply_choices(strategies, params, specification):
+def apply_choices(strategies, params, specification, *, reference_tickets=None):
     from research.execution_policy import normalize_policy
 
     _validate(specification)
@@ -491,6 +491,9 @@ def apply_choices(strategies, params, specification):
             raise ValueError("Execution and portfolio states must belong to their frozen choices")
         original = definition["original"]
         fraction = Decimal(str(sizing["fraction"]))
+        ticket = (
+            original["order_size_pct"] if reference_tickets is None else reference_tickets[row["id"]]
+        )
         capital_design = specification["version"] in (CAPITAL_SEARCH_VERSION, ACTION_SEARCH_VERSION)
         row["allocation_pct"] = (
             original["allocation_pct"]
@@ -501,7 +504,7 @@ def apply_choices(strategies, params, specification):
             0.01,
             100.0
             if capital_design and sizing["sizing"] == "stop_risk"
-            else float(Decimal(str(original["order_size_pct"])) * fraction),
+            else float(Decimal(str(ticket)) * fraction),
         )
         row["execution_policy"] = normalize_policy(
             {

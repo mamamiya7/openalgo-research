@@ -473,7 +473,7 @@ def test_realistic_long_reason_history_keeps_every_outcome_and_lossless_measured
     assert current == original
 
 
-def test_57_distinct_outcomes_are_retained_within_bound_using_shared_complete_configs():
+def test_57_distinct_outcomes_are_retained_within_bound_using_shared_complete_configs(monkeypatch):
     current = {"trials": [], "candidates": {}}
     for holding in range(2, 70):
         append(current, [strategy(holding)], "approved_domain", score=-holding)
@@ -501,6 +501,17 @@ def test_57_distinct_outcomes_are_retained_within_bound_using_shared_complete_co
     assert {r["config_id"] for r in result["blocks"][0]["configurations"]} == {
         t["config_id"] for t in current["trials"][11:]
     }
+    full_size = len(json.dumps(result, separators=(",", ":")).encode())
+    monkeypatch.setattr(feedback, "MAX_BYTES", full_size - 200)
+    packed = feedback.build_feedback(current, records, 68)
+    block = packed["blocks"][0]
+    reconstructed = [
+        dict(zip(block["configuration_row_fields"], row, strict=True))
+        for row in block["configurations"]
+    ]
+    assert reconstructed == result["blocks"][0]["configurations"]
+    assert packed["rows_complete"] is True and packed["omitted_rows"] == 0
+    assert len(json.dumps(packed, separators=(",", ":")).encode()) <= feedback.MAX_BYTES
 
 
 def test_provider_prompt_guard_counts_compact_exact_evidence_before_resolving_model(monkeypatch):

@@ -317,6 +317,47 @@ def _operating_replay_capital(report, selected_row, config_id, risk_limits):
     return capital
 
 
+def _initial_funding_replay_capital(report, selected, config_id, original_capital, risk_limits):
+    from math import isfinite
+
+    from research.report_contract import fingerprint, settings_identity
+
+    funding = report.get("automatic_research", {}).get("initial_funding")
+    if funding is None:
+        return None
+    if (
+        funding.get("period") != "fit1"
+        or funding.get("id")
+        != fingerprint({key: value for key, value in funding.items() if key not in ("id", "period")})
+        or not _same_wire_value(funding.get("original_capital"), original_capital)
+    ):
+        raise ValueError("The saved initial funding evidence changed")
+    point = funding.get("operating_point")
+    if point is None:
+        return None
+    capital = point.get("capital")
+    if (
+        type(capital) not in (int, float)
+        or not isfinite(capital)
+        or not 1 <= capital <= 1e9
+        or not any(
+            account.get("option_index") == point.get("option_index")
+            and account.get("capital") == capital
+            and account.get("settings_id") == settings_identity(point.get("settings"))
+            and account.get("counts", {}).get("admitted_requests", 0) > 0
+            for account in funding["accounts"]
+        )
+        or settings_identity(selected) != config_id
+        or any(
+            not _same_wire_value(row["config"]["initial_capital"], float(capital))
+            or row["execution_policy"]["risk_limits"] != risk_limits
+            for row in selected
+        )
+    ):
+        raise ValueError("The saved trial does not match its initial funding and hard limits")
+    return float(capital)
+
+
 def replay_inputs(store, owner, job_id, *, trial_id=None, period="selection"):
     """One exact candidate/period contract for direct and library follow-up jobs."""
     from research.report_contract import settings_identity
@@ -384,10 +425,15 @@ def replay_inputs(store, owner, job_id, *, trial_id=None, period="selection"):
     operating_capital = _operating_replay_capital(
         report, selected_row, config_id, portfolio.get("risk_limits")
     )
-    if operating_capital is not None:
+    replay_capital = operating_capital
+    if replay_capital is None:
+        replay_capital = _initial_funding_replay_capital(
+            report, selected, config_id, portfolio["capital"], portfolio.get("risk_limits")
+        )
+    if replay_capital is not None:
         # normalize deliberately applies account capital to every strategy;
-        # admit the recorded validated capital before that normalization.
-        portfolio["capital"] = operating_capital
+        # restore the capital used by the saved account before normalization.
+        portfolio["capital"] = replay_capital
     if set(definitions) != {item["id"] for item in portfolio["strategies"]}:
         raise ValueError("Saved strategy identities do not match")
     portfolio.pop("optimization", None)
@@ -1295,6 +1341,7 @@ def run(
                 ALLOCATION_VERSION,
             ):
                 from research.automatic_walk_forward import run as automatic_run
+                from research.automatic_walk_forward import search_binding_inputs
 
             if not job_id:
                 raise ValueError("Smart research needs its durable job identity")
@@ -1358,18 +1405,9 @@ def run(
                     binding={
                         "inputs_artifact": inputs_id,
                         "search_identity": fingerprint(
-                            {
-                                "recipe": evidence["automatic_recipe"],
-                                "stock": stock,
-                                **(
-                                    {"user_flow": planner_options["planning"].research_flow}
-                                    if getattr(
-                                        planner_options.get("planning"), "research_flow", None
-                                    )
-                                    is not None
-                                    else {}
-                                ),
-                            }
+                            search_binding_inputs(
+                                evidence["automatic_recipe"], stock, planner_options.get("planning")
+                            )
                         ),
                     },
                     max_evaluations=policy_for_version(version)["max_simulations"],

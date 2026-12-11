@@ -38,6 +38,13 @@ export interface JourneyPlan {
     eligible_signals?: number
     excluded_count?: number
     excluded: Array<{ symbol: string; reason: string }>
+    readiness?: {
+      usable_signals: number | null
+      pending_signals: number | null
+      stocks_with_excluded_signals: number | null
+      minimum_sample: { max_closed_trades: number; required: number } | null
+      independent_later_period_unavailable: boolean
+    }
   }
   settings: JourneySettings
   baseline_settings?: JourneyStrategySettings[]
@@ -66,15 +73,28 @@ export interface JourneyStopping {
   unreviewed_option_ids: string[]
   stop_review?: JourneyStopReview | null
 }
+export interface JourneyCheckObservation {
+  passed: boolean
+  facts: Record<string, number | string | boolean>
+}
+export interface JourneyTradeResampling {
+  status: 'measured' | 'insufficient_trades' | 'unavailable' | 'unsupported_sample'
+  closed_trades: number
+  minimum_trades: number
+  profitable_paths_pct?: number
+  return_p05_pct?: number
+  simulations?: number
+}
 export interface JourneyDecision {
   remedy: string
   reason: string
+  job_id?: string | null
   problem?: string
   expected_evidence?: string
   outcome?: string | null
   no_effect?: { status: string; kind?: string } | null
   diagnosis?: {
-    target_ref: string
+    target_ref?: string
     cause: string
     prediction: string
     falsifier: string
@@ -83,6 +103,15 @@ export interface JourneyDecision {
     candidate_id?: string
     origin_job_id?: string
   } | null
+  measurement?: {
+    target_check: string
+    before: JourneyCheckObservation | null
+    after: JourneyCheckObservation | null
+    assessment: 'repeated_failure' | 'target_passed' | 'target_failed' | 'target_unmeasured'
+    outcome: string
+    follow_up_check?: string
+  }
+  trade_resampling?: JourneyTradeResampling
   selection?: string
   reasons?: string[]
   stop_review?: JourneyStopReview | null
@@ -127,6 +156,7 @@ export interface JourneyState {
     | 'researching'
     | 'finalizing'
     | 'awaiting_approval'
+    | 'time_paused'
     | 'complete'
     | 'none'
     | 'needs_action'
@@ -134,6 +164,7 @@ export interface JourneyState {
   preparation: PreparationStatus
   plan: JourneyPlan | null
   flow?: JourneyFlow
+  time_limit?: { duration_minutes: number; deadline_at: number | null } | null
   pending_approval?: {
     id: string
     kind: 'search' | 'defer' | 'stop' | 'continuation'
@@ -168,6 +199,8 @@ export interface JourneyState {
     before?: Record<string, unknown>
     after?: Record<string, unknown>
     choice_id?: string
+    trade_resampling?: JourneyTradeResampling
+    trade_resampling_source?: 'initial_search'
     verification?: { matched?: boolean; new_calculations?: number }
   } | null
   can_start: boolean
@@ -202,11 +235,19 @@ export const researchJourney = {
       revision: number
       plan_id: string
       request_id: string
+      duration_minutes?: number
       notification_channels?: Array<'slack' | 'discord'>
     },
     signal?: AbortSignal
   ): Promise<JourneyState> {
     return (await webClient.post(`${path(id)}/start`, data, { ...options, signal })).data
+  },
+  async resume(
+    id: string,
+    data: { duration_minutes: number; request_id: string },
+    signal?: AbortSignal
+  ): Promise<JourneyState> {
+    return (await webClient.post(`${path(id)}/resume`, data, { ...options, signal })).data
   },
   async approve(
     id: string,

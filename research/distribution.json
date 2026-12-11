@@ -1,10 +1,10 @@
 {
   "name": "OpenAlgo Research",
-  "version": "0.1.0-preview.39",
+  "version": "0.1.0-preview.41",
   "format": "openalgo-research-distribution-v1",
   "delivery": "native-openalgo-distribution",
-  "openalgo_version": "2.0.3.4",
-  "upstream_baseline": "9c850e5c745ad8e7f9f8b779c6e4ccc327e18c5a",
+  "openalgo_version": "2.0.4.1",
+  "upstream_baseline": "38060919cc97b9378be0a7dfe81ffa2514cea017",
   "python": "3.12",
   "packages": {
     "vectorbt": "0.28.5",

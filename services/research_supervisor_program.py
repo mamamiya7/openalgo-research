@@ -691,6 +691,8 @@ def run(store, owner, evidence, spec, *, saved, checkpoint, progress, cancelled,
             "validation_mode": mode,
             "remaining_accounts": proposal["reserved_accounts"] - spent(),
             "capacity_counts": counts,
+            **({"cost_screen": True}
+               if proposal.get("screening_policy") == supervisor.FEASIBILITY_FIRST else {}),
         }
         if state["validation_plan"]:
             plan_inputs["remaining_accounts"] = state["validation_plan"]["inputs"][

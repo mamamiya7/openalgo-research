@@ -274,11 +274,18 @@ def _evidence(store, owner, current):
     from services.research_mcp import get_run
 
     concrete = current.get("experiment_policy") == supervisor.EXPERIMENT_POLICY
+    source_bundle = (
+        supervisor.service.read_artifact(store, current["source_result_artifact"])
+        if concrete
+        else None
+    )
     report = (
-        supervisor.service.read_artifact(store, current["source_result_artifact"])["result"]
+        source_bundle["result"]
         if concrete
         else get_run(store, owner, current["seed_job_id"], curve_points=1)
     )
+    latest_resampling = source_bundle.get("trade_resampling") if source_bundle else None
+    resampling_job_id = current.get("seed_job_id")
     permitted = deepcopy(current["diagnosis"])
     tried = {p["remedy"] for p in current["proposals"]}
     if current.get("experiment_policy") != supervisor.EXPERIMENT_POLICY:
@@ -319,9 +326,13 @@ def _evidence(store, owner, current):
             if proposal.get("job_id") and proposal.get("outcome"):
                 native_job = supervisor.service.get_job(store, owner, proposal["job_id"])
                 if native_job.status == "completed" and native_job.result_artifact:
-                    native = supervisor.service.read_artifact(store, native_job.result_artifact)[
-                        "result"
-                    ]
+                    native_bundle = supervisor.service.read_artifact(
+                        store, native_job.result_artifact
+                    )
+                    native = native_bundle["result"]
+                    if native_bundle.get("trade_resampling"):
+                        latest_resampling = native_bundle["trade_resampling"]
+                        resampling_job_id = native_job.id
                     # Funding requests can differ from the actual operating point.
                     settings = native["strategies"]
                     learning_observations.append(
@@ -476,6 +487,12 @@ def _evidence(store, owner, current):
         diagnosis_context = research_failure_diagnosis.context(evidence)
         if diagnosis_context:
             evidence["failure_diagnosis_context"] = diagnosis_context
+    if latest_resampling and latest_resampling.get("status") in ("measured", "insufficient_trades"):
+        evidence["trade_resampling"] = {
+            **latest_resampling,
+            "job_id": resampling_job_id,
+            "scope": "Fixed-rupee resampling of closed trades. Supplement only; anchor each proposed test to a native failed check.",
+        }
     return evidence
 
 
@@ -497,6 +514,7 @@ def _run_one(store, worker_token, *, stop_requested=None, choose=None):
     a persisted callable. Production always uses the pinned existing adapter.
     """
     from services.agent import research_decision as planner
+    from services.research_journey import _pause_due, continuation_deadline, deadline_elapsed
 
     if stop_requested and stop_requested():
         return False
@@ -518,6 +536,8 @@ def _run_one(store, worker_token, *, stop_requested=None, choose=None):
             if row is None or row.owner != owner:
                 raise ValueError("Automatic research grant binding changed")
             conversation = row.conversation_id
+        study = conversation.removeprefix("journey:") if conversation.startswith("journey:") else None
+        deadline = continuation_deadline(store, owner, study, identifier) if study else None
         current = supervisor.status(store, owner, identifier, conversation_id=conversation)
         # A committed decision can be applied idempotently after interruption;
         # an uncertain upstream call cannot be repeated or refunded.
@@ -649,6 +669,12 @@ def _run_one(store, worker_token, *, stop_requested=None, choose=None):
             )
             evidence = _evidence(store, owner, current)
             if decision is None:
+                first_funding = next(
+                    (option["id"] for option in evidence.get("experiment_options", [])
+                     if option["remedy"] == "funding_and_size"
+                     and option.get("origin_job_id") == current["root_job_id"]),
+                    None,
+                ) if current.get("screening_policy") == supervisor.FEASIBILITY_FIRST and not current["proposals"] else None
                 feedback = evidence.get("post_validation_feedback", {})
                 model_choice = bool(
                     automatic.get("model_id")
@@ -664,7 +690,10 @@ def _run_one(store, worker_token, *, stop_requested=None, choose=None):
                     )
                     and current.get("experiment_options")
                 )
-                decision = None if choose or model_choice else planner.native_decision(evidence)
+                if first_funding is not None:
+                    decision = planner.native_decision(evidence, funding_candidate_id=first_funding)
+                else:
+                    decision = None if choose or model_choice else planner.native_decision(evidence)
                 if decision is None:
                     if automatic["calls_spent"] >= automatic["max_model_calls"]:
                         reason = (
@@ -686,12 +715,37 @@ def _run_one(store, worker_token, *, stop_requested=None, choose=None):
                     # Never debit a model call for an oversized/incomplete
                     # frontier which the provider has not received.
                     planner.prepare_evidence(evidence)
+                    if deadline_elapsed(deadline):
+                        if _pause_due(store, owner, study, supervisor_id=identifier):
+                            return True
+                    from services.agent.builder import AgentBuildError, resolve_model
+
+                    try:
+                        resolved_name = resolve_model(automatic["model_id"]).litellm_id
+                    except (AgentBuildError, LookupError, ValueError):
+                        reason = (
+                            "The pinned research model is unavailable. Check the connection "
+                            "in Agent settings, then resume this study."
+                        )
+                        _write_job(
+                            store,
+                            identifier,
+                            claim,
+                            phase="stopped",
+                            stop=reason,
+                            stopping=_stopping(current, "model_unavailable", reason),
+                        )
+                        return True
+                    if resolved_name != automatic["model"]:
+                        raise ValueError("The authorized research model changed; no fallback is permitted")
                     with store.sessions.begin() as db:
                         supervisor.service.write_guard(db)
                         row, state = supervisor._owned(db, owner, identifier, conversation)
                         policy = state["automation"]
                         if (
                             policy["model_id"] is None
+                            or policy["model_id"] != automatic["model_id"]
+                            or policy["model"] != resolved_name
                             or policy["calls_spent"] >= policy["max_model_calls"]
                         ):
                             raise ValueError(
@@ -705,12 +759,6 @@ def _run_one(store, worker_token, *, stop_requested=None, choose=None):
                     if stop_requested and stop_requested():
                         raise ValueError(
                             "Automatic research stopped before its reserved model call"
-                        )
-                    from services.agent.builder import resolve_model
-
-                    if resolve_model(automatic["model_id"]).litellm_id != automatic["model"]:
-                        raise ValueError(
-                            "The authorized research model changed; no fallback is permitted"
                         )
                     decision = (choose or planner.select_decision)(evidence, automatic["model_id"])
                 # Persist the selected action BEFORE submission. Crashes after
@@ -756,6 +804,9 @@ def _run_one(store, worker_token, *, stop_requested=None, choose=None):
                     stopping=_stopping(current, "cancelled", "Research continuation cancelled"),
                 )
                 return True
+            if decision.get("remedy") != "stop" and deadline_elapsed(deadline):
+                if _pause_due(store, owner, study, supervisor_id=identifier):
+                    return True
             from services.research_hands_off import continuation_gate
 
             approval = continuation_gate(store, owner, identifier, current, decision)
@@ -864,13 +915,9 @@ def _run_one(store, worker_token, *, stop_requested=None, choose=None):
                         allowance["authentication_refreshes"] = 1
                         supervisor._put(row, saved)
                 if can_refresh:
-                    from services.agent.chatgpt_oauth import refresh_access_token
+                    from services.agent.research_provider import refresh_legacy_subscription
 
-                    try:
-                        refreshed, _ = refresh_access_token()
-                    except Exception:
-                        refreshed = False
-                    if refreshed:
+                    if refresh_legacy_subscription():
                         _write_job(store, identifier, claim, phase="queued")
                         return True
             # Persist only a safe classification; arbitrary provider errors can

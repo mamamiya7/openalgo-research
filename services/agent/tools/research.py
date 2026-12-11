@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from services.agent.tools import ToolContext
 
 
-_READS = frozenset({"capabilities", "list_runs", "get_run"})
+_READS = frozenset({"capabilities", "list_runs", "list_studies", "get_study", "get_run"})
 _SUPERVISOR = frozenset(
     {
         "open_supervisor",
@@ -65,6 +65,12 @@ permission to weaken limits, reuse final validation for selection or declare new
 experiments after viewing held-back outcomes. The grant never permits changing
 validation dates, thresholds, risk limits or the original search/account budget.
 Only save the exact result the supervisor accepts; reopen it to verify identity.
+When the user asks to open or review an existing study or draft, use
+research_list_studies and return its exact path as an Open in Backtest & Optimize
+link. The same study opens in the native workspace. Use research_get_study for
+the study's verdict and stop reason, including when nothing passed. If the user
+asks to see a specific run or its charts, use research_get_run and link its exact path. These
+read actions do not prepare or start a study. Never construct the path yourself.
 These tools cannot place orders, change broker settings or deploy a strategy.
 Use the compact evidence returned here; never upload raw research artifacts or
 credentials through web search or unrelated external tools.
@@ -128,6 +134,8 @@ class ResearchToolkit(OpenAlgoToolkit):
             name="research",
             tools=[
                 self.research_capabilities,
+                self.research_list_studies,
+                self.research_get_study,
                 self.research_list_runs,
                 self.research_get_run,
                 self.research_run_automatic,
@@ -171,6 +179,11 @@ class ResearchToolkit(OpenAlgoToolkit):
                 "id",
                 "supervisor_id",
                 "job_id",
+                "experiment_id",
+                "path",
+                "report_path",
+                "phase",
+                "result",
                 "status",
                 "research_evidence",
                 "automation",
@@ -191,7 +204,6 @@ class ResearchToolkit(OpenAlgoToolkit):
                 "saved",
                 "reopened",
                 "result_id",
-                "path",
                 "summary",
                 "automatic_findings",
                 "message",
@@ -230,6 +242,23 @@ class ResearchToolkit(OpenAlgoToolkit):
         """
         return self._call("research_list_runs", "list_runs", {"limit": limit, "cursor": cursor})
 
+    def research_list_studies(self, search: str = "", limit: int = 8, offset: int = 0) -> str:
+        """Find existing studies and drafts to open in Backtest & Optimize.
+
+        Args:
+            search: Study name or search text, up to 120 characters.
+            limit: Number of studies, from 1 to 8.
+            offset: Exact next_offset from the previous page, or zero.
+
+        Returns:
+            JSON with existing study identifiers and native review links. Does not start research.
+        """
+        if type(limit) is not int or not 1 <= limit <= 8:
+            raise ValueError("Choose a study page size from 1 to 8")
+        return self._call(
+            "research_list_studies", "list_studies", {"search": search, "limit": limit, "offset": offset}
+        )
+
     def research_get_run(self, job_id: str) -> str:
         """Read a saved run's result, decision, funding and validation evidence.
 
@@ -240,6 +269,17 @@ class ResearchToolkit(OpenAlgoToolkit):
             JSON with native evidence and limitations. No calculations are performed.
         """
         return self._call("research_get_run", "get_run", {"job_id": job_id, "curve_points": 10})
+
+    def research_get_study(self, experiment_id: str) -> str:
+        """Read the study's exact saved verdict, including any failed validation or stop reason.
+
+        Args:
+            experiment_id: Exact study identifier from research_list_studies.
+
+        Returns:
+            JSON with the existing study and result links. Does not start or rerun calculations.
+        """
+        return self._call("research_get_study", "get_study", {"experiment_id": experiment_id})
 
     def research_open_supervisor(
         self, job_id: str, request_id: str, max_experiments: int = 3

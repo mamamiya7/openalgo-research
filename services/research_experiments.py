@@ -136,9 +136,11 @@ def _decision(report):
     return validation.get("decision") or findings.get("decision", {}), validation
 
 
-def _failures(report):
+def _failures(report, screen):
     decision, validation = _decision(report)
     records = []
+    if screen:
+        records.append({"kind": "higher_costs", "reasons": screen["reasons"][:3]})
     for row in decision.get("checks", [])[:8]:
         if row.get("passed") is False:
             records.append(
@@ -347,7 +349,10 @@ def build(
         raise ValueError("Experiments preserve the original supplied signals")
     base = deepcopy(base)
     engine = report.get("portfolio", {}).get("engine") or recipe.get("engine")
-    failures = _failures(report)
+    from services.research_validation_scorecard import verified_cost_screen
+
+    screen = verified_cost_screen(report)
+    failures = _failures(report, screen)
     exits = _exit_evidence(report, base)
     suppressed, no_effect = _no_effect_directions(proposals, base, exits, source_artifact)
     negative = {
@@ -383,6 +388,8 @@ def build(
     cost_rows = [
         row for row in _decision(report)[0].get("checks", []) if row.get("kind") == "higher_costs"
     ]
+    if screen:
+        cost_rows.append(screen)
     ordinary = report.get("summary", {}).get("net_return_pct")
     cost_drag = any(
         type(row.get("summary", {}).get("net_return_pct")) in (int, float)
@@ -497,8 +504,8 @@ def build(
             }
         )
 
-    decision, _ = _decision(report)
-    counts = decision.get("capital_diagnosis") or report.get("automatic_research", {}).get(
+    decision, validation = _decision(report)
+    counts = decision.get("capital_diagnosis") or validation.get("capacity_counts") or report.get("automatic_research", {}).get(
         "capital_planning", {}
     ).get("diagnosis", {}).get("categories", {})
     if isinstance(counts.get("categories"), dict):

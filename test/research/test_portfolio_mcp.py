@@ -14,6 +14,7 @@ from test_native_price_workflow import prepare_archive
 from test_portfolio_workflow import portfolio
 
 from services import research_mcp as api
+from services import research_library as library
 from services import scanner_research_worker as worker
 
 
@@ -44,6 +45,22 @@ def test_saved_portfolio_runs_and_exact_replay_through_research_actions(
     assert result["summary"]["initial_capital"] == 20000
     assert len(result["equity_curve"]) == 1
     assert len(result["per_strategy"]) == 2
+    assert result["path"] == f"/scanner-research?job={queued['id']}"
+    study = library.from_job(
+        store,
+        owner,
+        {
+            "job_id": queued["id"],
+            "mode": "backtest",
+            "name": "Saved scan",
+            "request_id": "mcp-link-0001",
+        },
+    )
+    owned_path = f"/scanner-research?experiment={study['id']}&view=results&job={queued['id']}"
+    reopened = call("get_run", job_id=queued["id"], curve_points=1)
+    assert reopened == {**result, "path": owned_path, "experiment_id": study["id"]}
+    listed = {row["id"]: row for row in call("list_runs")["items"]}
+    assert listed[queued["id"]]["path"] == owned_path
     trades = call("get_trades", job_id=queued["id"], limit=1)
     assert len(trades["items"]) == 1 and trades["next_offset"] == 1
     filtered = call("get_trades", job_id=queued["id"], strategy_id="second")
@@ -87,6 +104,34 @@ def test_saved_portfolio_runs_and_exact_replay_through_research_actions(
             api.dispatch(store, "other-account", "research_" + name, arguments)
     assert api.list_sources(store, "other-account")["items"] == []
     assert api.list_runs(store, "other-account")["items"] == []
+
+
+def test_study_lookup_reuses_owned_drafts_without_preparation(app, monkeypatch):
+    store = app.extensions["research_store"]
+    first = library.create_experiment(store, "research-test", {"name": "Today’s scan"})
+    library.create_experiment(store, "other-account", {"name": "Today’s scan"})
+    monkeypatch.setattr(
+        "services.research_journey.prepare", lambda *_a, **_kw: pytest.fail("Lookup must stay read-only")
+    )
+    found = api.dispatch(store, "research-test", "research_list_studies", {"search": "scan"})
+    assert found == {
+        "items": [
+            {
+                "experiment_id": first["id"],
+                "name": "Today’s scan",
+                "job_count": 0,
+                "active_job_count": 0,
+                "path": f"/scanner-research?experiment={first['id']}&view=setup",
+            }
+        ],
+        "next_offset": None,
+    }
+    assert api.list_runs(store, "research-test")["items"] == []
+    opened = api.dispatch(store, "research-test", "research_get_study", {"experiment_id": first["id"]})
+    assert opened["path"] == found["items"][0]["path"]
+    assert opened["result"] is None
+    with pytest.raises(LookupError):
+        api.get_study(store, "other-account", first["id"])
 
 
 @pytest.fixture

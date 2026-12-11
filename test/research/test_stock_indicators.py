@@ -65,7 +65,7 @@ def test_catalog_is_bounded_exact_and_markers_are_portable_without_changing_old_
     assert choices[:7] == legacy.catalog()
     assert len({row["family"] for row in choices}) == 7
     assert all(len(row.get("components", [])) <= 2 for row in choices)
-    assert indicators.runtime_version() == "2.0.5"
+    assert indicators.runtime_version() == "2.4.1"
     settings = execution(record())["strategies"]
     original = deepcopy(settings)
     chosen = hypothesis("ema20_and_rsi14_gt50")
@@ -97,7 +97,7 @@ def test_all_legacy_feature_values_and_decisions_are_unchanged(identifier):
     assert new["counts"] == old["counts"]
     assert new["version"] == legacy.VERSION
     assert new["calculation_version"] == indicators.FEATURE_VERSION
-    assert new["feature_recipe"]["dependency"] == {"package": "openalgo", "version": "2.0.5"}
+    assert new["feature_recipe"]["dependency"] == {"package": "openalgo", "version": "2.4.1"}
 
 
 @pytest.mark.parametrize("identifier", ["rsi_14_gt50", "rsi_14_gt60", "rsi_14_lt30", "rsi_7_lt30"])

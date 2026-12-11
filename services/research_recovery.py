@@ -73,6 +73,27 @@ def assessment(store, job, experiment):
                 {}, json.loads(experiment.specification)
             ):
                 raise ValueError("Checkpoint execution policy changed")
+        if job.status == "failed" and job.error:
+            from research.hands_off_runtime import PLANNING_EVIDENCE_CHANGED, verify_book
+
+            if job.error == PLANNING_EVIDENCE_CHANGED:
+                calculation = state.get("calculation") or {}
+                planning = calculation.get("hands_off_planning") or {}
+                references = calculation.get("planning_feedback_refs") or {}
+                verify_book(planning, calculation.get("planning_recovery"))
+                legacy = [key for key, row in planning["records"].items() if row.get("evidence_revision") == 2]
+                if legacy and all(
+                    planning["records"][key]["phase"] == "completed"
+                    and (references.get(key) or {}).get("job_id") == job.id
+                    and isinstance(references[key].get("checkpoint"), str)
+                    for key in legacy
+                ):
+                    # The runner checks each referenced archive and compiles the
+                    # exact admitted plan before any new calculations can run.
+                    failure = ResearchFailure(
+                        "planning_prefix_replay", "Resume from the retained planning prefix.",
+                        stage="calculation", retryable=True, actions=["resume"],
+                    ).receipt
         if job.status == "failed" and failure is None and job.error:
             if job.error == LEGACY_HOURS_ERROR:
                 _legacy_hours(store, state)

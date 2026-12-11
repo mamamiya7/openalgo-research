@@ -14,28 +14,17 @@ def main():
     parser.add_argument("--check", action="store_true", help="Check only; install nothing")
     args = parser.parse_args()
     sys.path.insert(0, str(ROOT))
+    from research.connectors.openalgo_portfolio import TESTED_VERSION
     from research.connectors.openalgo_runtime import sdk_path, status
-    from tools.research_engine_worker import clean_environment
-
-    def check_native():
-        subprocess.run(
-            [sys.executable, "-I", str(ROOT / "tools/openalgo_backtest_worker.py"), "--probe"],
-            check=True,
-            timeout=30,
-            env=clean_environment(),
-            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-        )
 
     state = status()
     if state["available"] or args.check:
         print(state)
-        if state["available"]:
-            check_native()
         return 0 if state["available"] else 1
     target = sdk_path()
     if target.exists() and any(target.iterdir()):
         raise SystemExit(
-            "Optional SDK directory is not empty. Review its contents before replacing an existing installation."
+            f"{state['reason']}\nThe SDK directory is not empty and was left intact."
         )
     if shutil.disk_usage(ROOT).free < 512 * 1024**2:
         raise SystemExit("At least 512 MiB of free space is required before optional SDK setup")
@@ -50,16 +39,16 @@ def main():
             "--python",
             sys.executable,
             "--no-deps",
+            "--only-binary",
+            ":all:",
             "--target",
             str(target),
-            "openalgo==2.2.0",
+            f"openalgo=={TESTED_VERSION}",
         ],
         check=True,
     )
     state = status()
     print(state)
-    if state["available"]:
-        check_native()
     return 0 if state["available"] else 1
 
 

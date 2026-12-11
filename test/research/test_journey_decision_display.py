@@ -1,4 +1,5 @@
 """Settings presentation uses existing native bindings; never runs calculations."""
+from contextlib import nullcontext
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -85,6 +86,79 @@ def test_completed_blocked_attempt_does_not_display_financial_settings_as_verifi
 def test_cross_job_bundle_cannot_be_used_as_verified_settings(evidence):
     evidence[5]["job_id"] = "another-job"
     assert display(evidence)["settings_change"] == {"status": "unavailable", "rows": []}
+
+
+def test_bound_result_exposes_measurement_and_supplemental_evidence(evidence, monkeypatch):
+    from services import research_learning_feedback as feedback
+
+    _, proposal, _, _, _, bundle = evidence
+    proposal["decision_diagnosis"] = {
+        "version": "research-failure-diagnosis-v1",
+        "origin_job_id": "root",
+        "target_ref": "b1/higher_costs",
+        "prediction": "Improve higher-cost returns",
+    }
+    bundle["trade_resampling"] = {
+        "status": "insufficient_trades", "closed_trades": 2, "minimum_trades": 30,
+    }
+    monkeypatch.setattr(feedback, "scorecard", lambda report: {
+        "checks": [{
+            "key": "higher_costs", "passed": False,
+            "facts": {"net_return_pct": -1 if report is bundle["result"] else -2},
+        }],
+    })
+    shown = display(evidence)
+    assert shown["measurement"] == {
+        "target_check": "higher_costs",
+        "before": {"passed": False, "facts": {"net_return_pct": -2}},
+        "after": {"passed": False, "facts": {"net_return_pct": -1}},
+        "assessment": "target_failed",
+        "outcome": "rejected",
+    }
+    assert shown["trade_resampling"] == bundle["trade_resampling"]
+    bundle["job_id"] = "mismatched-result"
+    assert "measurement" not in display(evidence)
+    assert "trade_resampling" not in display(evidence)
+
+
+def test_follow_up_requires_the_later_decision_to_use_this_exact_result():
+    earlier = {"job_id": "child", "measurement": {"target_check": "feasibility"}}
+    later = {
+        "job_id": "later",
+        "seed_job_id": "unrelated",
+        "decision_diagnosis": {
+            "version": "research-failure-diagnosis-v1",
+            "origin_job_id": "child",
+            "target_ref": "b2/neighboring_settings",
+        },
+    }
+    journey._link_measured_follow_ups([earlier, later])
+    assert "follow_up_check" not in earlier["measurement"]
+    later["seed_job_id"] = "child"
+    journey._link_measured_follow_ups([earlier, later])
+    assert earlier["measurement"]["follow_up_check"] == "neighboring_settings"
+
+
+def test_terminal_result_reuses_bound_diagnostic_with_no_extra_artifact_read(monkeypatch):
+    job = SimpleNamespace(id="completed-search", result_artifact="sealed")
+    projected = {}
+    reads = []
+    diagnostic = {"status": "insufficient_trades", "closed_trades": 2, "minimum_trades": 30}
+    store = SimpleNamespace(sessions=SimpleNamespace(begin=lambda: nullcontext(None)))
+    monkeypatch.setattr(journey.service, "get_job", lambda *_: job)
+    monkeypatch.setattr(journey.service, "write_guard", lambda *_: None)
+    monkeypatch.setattr(journey, "_owned", lambda *_: (None, {}))
+    monkeypatch.setattr(journey, "_put", lambda _row, state, phase: projected.update(state))
+
+    def read(_store, artifact):
+        reads.append(artifact)
+        return {"job_id": job.id, "trade_resampling": diagnostic}
+
+    monkeypatch.setattr(journey.service, "read_artifact", read)
+    journey._finish(store, "owner", "study", {"job_id": job.id})
+    assert reads == ["sealed"]
+    assert projected["result"]["trade_resampling"] == diagnostic
+    assert projected["result"]["accepted"] is False
 
 
 def test_stop_has_no_proposed_or_verified_setting_claim(evidence):

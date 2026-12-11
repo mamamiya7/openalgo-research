@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Clock3, Database, FlaskConical, Play, Settings2 } from 'lucide-react'
+import { Check, ChevronRight, Clock3, FlaskConical, Play, Settings2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { type AlertChannel, alertsApi } from '@/api/alerts'
 import {
@@ -16,9 +16,18 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { researchError } from '@/hooks/useResearchExperiment'
+import { hasHistoricalBacktest, HistoricalBacktestOutcome } from './HistoricalBacktestOutcome'
+import { ResearchDecisionFeedback, TradeResampling } from './ResearchDecisionFeedback'
+import { ResearchPlanData } from './ResearchPlanData'
 
-const terminal = new Set(['complete', 'none', 'needs_action'])
+const terminal = new Set(['complete', 'none', 'needs_action', 'time_paused'])
 const noneMessage = 'None of the tested setups passed validation.'
+const durationOptions = [
+  { minutes: '5', label: '5 minutes' },
+  { minutes: '10', label: '10 minutes' },
+  { minutes: '60', label: '1 hour' },
+] as const
+const maxDurationMinutes = 1440
 const notificationLabels = { slack: 'Slack', discord: 'Discord' } as const
 const notificationStates = {
   watching: 'Will notify when finished.',
@@ -40,6 +49,7 @@ const phaseLabel: Record<JourneyState['phase'], string> = {
   researching: 'Research in progress',
   finalizing: 'Saving and verifying the result',
   awaiting_approval: 'Review the next research step',
+  time_paused: 'Research paused at the time limit',
   complete: 'Best passing result saved',
   none: noneMessage,
   needs_action: 'Research needs your attention',
@@ -310,14 +320,16 @@ export function ResearchJourney({
   const [value, setValue] = useState<JourneyState | null>(null)
   const [form, setForm] = useState<JourneyPlanUpdate | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [pending, setPending] = useState<'save' | 'start' | 'approve' | 'reject' | null>(null)
+  const [pending, setPending] = useState<'save' | 'start' | 'approve' | 'reject' | 'resume' | null>(null)
+  const [durationInput, setDurationInput] = useState<{ experimentId: string; choice: string; custom: string } | null>(null)
   const [retry, setRetry] = useState(0)
   const [alertChannels, setAlertChannels] = useState<AlertChannel[]>([])
   const [alertsLoaded, setAlertsLoaded] = useState(false)
   const [notificationChannels, setNotificationChannels] = useState<Array<'slack' | 'discord'>>([])
   const formIdentity = useRef('')
   const action = useRef<AbortController | null>(null)
-  const request = useRef<{ plan: string; id: string } | null>(null)
+  const request = useRef<{ plan: string; duration: number | undefined; id: string } | null>(null)
+  const resumeRequest = useRef<{ experimentId: string; duration: number; id: string } | null>(null)
   const opened = useRef<string | null>(null)
   const saved = useRef(onSaved)
   const result = useRef(onResult)
@@ -402,8 +414,17 @@ export function ResearchJourney({
   const changed = !!plan && !!form && JSON.stringify(form) !== JSON.stringify(editable(plan))
   const running = ['queued', 'researching', 'finalizing'].includes(value?.phase ?? '')
   const awaitingApproval = value?.phase === 'awaiting_approval'
+  const timePaused = value?.phase === 'time_paused'
   const flow = form?.flow ?? plan?.flow ?? value?.flow ?? defaultFlow()
   const replay = flow.intent === 'replay'
+  const savedDuration = value?.time_limit?.duration_minutes?.toString() ?? '10'
+  const selectedDuration = durationInput?.experimentId === experimentId ? durationInput : null
+  const durationChoice = selectedDuration?.choice ?? (
+    durationOptions.some((option) => option.minutes === savedDuration) ? savedDuration : 'custom'
+  )
+  const customDuration = selectedDuration?.custom ?? savedDuration
+  const durationMinutes = Number(durationChoice === 'custom' ? customDuration : durationChoice)
+  const validDuration = Number.isInteger(durationMinutes) && durationMinutes >= 1 && durationMinutes <= maxDurationMinutes
   const savedReplay = value?.result?.kind === 'replay'
   const savedStopped = value?.result?.kind === 'stopped'
   const stale = !enabled || (!!plan && plan.revision !== revision)
@@ -435,22 +456,49 @@ export function ResearchJourney({
     }
   }
   const start = async () => {
-    if (!plan || !value?.can_start || changed || stale || action.current) return
+    if (!plan || !value?.can_start || changed || stale || action.current || (!replay && !validDuration)) return
     const controller = new AbortController()
     action.current = controller
     setPending('start')
-    if (request.current?.plan !== plan.id)
-      request.current = { plan: plan.id, id: crypto.randomUUID() }
+    const duration = replay ? undefined : durationMinutes
+    if (request.current?.plan !== plan.id || request.current.duration !== duration)
+      request.current = { plan: plan.id, duration, id: crypto.randomUUID() }
     try {
       const next = await researchJourney.start(
         experimentId,
         {
           revision: plan.revision, plan_id: plan.id, request_id: request.current.id,
+          ...(duration !== undefined ? { duration_minutes: duration } : {}),
           ...(notificationChannels.length ? { notification_channels: [...notificationChannels] } : {}),
         },
         controller.signal
       )
       if (controller.signal.aborted) return
+      accept(next)
+      await saved.current?.(next)
+      if (!controller.signal.aborted) setRetry((attempt) => attempt + 1)
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(researchError(cause))
+    } finally {
+      if (!controller.signal.aborted) setPending(null)
+      if (action.current === controller) action.current = null
+    }
+  }
+  const resume = async () => {
+    if (!enabled || !timePaused || !validDuration || action.current) return
+    const controller = new AbortController()
+    action.current = controller
+    setPending('resume')
+    if (resumeRequest.current?.experimentId !== experimentId || resumeRequest.current.duration !== durationMinutes)
+      resumeRequest.current = { experimentId, duration: durationMinutes, id: crypto.randomUUID() }
+    try {
+      const next = await researchJourney.resume(
+        experimentId,
+        { duration_minutes: durationMinutes, request_id: resumeRequest.current.id },
+        controller.signal
+      )
+      if (controller.signal.aborted) return
+      resumeRequest.current = null
       accept(next)
       await saved.current?.(next)
       if (!controller.signal.aborted) setRetry((attempt) => attempt + 1)
@@ -502,7 +550,41 @@ export function ResearchJourney({
   const aiPlanning = value?.run?.stage === 'ai_planning'
   const progress = running ? value?.run?.progress : value?.preparation?.progress
   const step =
-    value?.phase === 'preparing' || !value ? 0 : value.phase === 'review' ? 1 : running || awaitingApproval ? 2 : 3
+    value?.phase === 'preparing' || !value ? 0 : value.phase === 'review' ? 1 : running || awaitingApproval || timePaused ? 2 : 3
+  const durationField = (disabled: boolean) => (
+    <div className="space-y-1.5">
+      <Label htmlFor={`journey-${experimentId}-duration`} className="text-xs">
+        {timePaused ? 'Resume for' : 'Research time limit'}
+      </Label>
+      <select
+        id={`journey-${experimentId}-duration`}
+        value={durationChoice}
+        disabled={disabled}
+        onChange={(event) => setDurationInput({ experimentId, choice: event.target.value, custom: customDuration })}
+        className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+      >
+        {durationOptions.map((option) => <option key={option.minutes} value={option.minutes}>{option.label}</option>)}
+        <option value="custom">Custom</option>
+      </select>
+      {durationChoice === 'custom' && (
+        <>
+          <Label htmlFor={`journey-${experimentId}-custom-duration`} className="text-xs">Custom minutes</Label>
+          <Input
+            id={`journey-${experimentId}-custom-duration`}
+            type="number"
+            min={1}
+            max={maxDurationMinutes}
+            step={1}
+            value={customDuration}
+            disabled={disabled}
+            aria-invalid={!validDuration}
+            onChange={(event) => setDurationInput({ experimentId, choice: 'custom', custom: event.target.value })}
+          />
+          {!validDuration && <p className="text-xs text-destructive">Enter a whole number from 1 to {maxDurationMinutes} minutes.</p>}
+        </>
+      )}
+    </div>
+  )
 
   return (
     <section
@@ -678,49 +760,19 @@ export function ResearchJourney({
           />
         </section>
       )}
+      {timePaused && (
+        <section aria-label="Resume paused research" className="space-y-3 rounded-lg border p-4 text-sm">
+          <p>Progress is saved. Resume from the same checkpoint with the remaining search budget and all validation checks.</p>
+          {durationField(!enabled || !!pending)}
+          <Button disabled={!enabled || !!pending || !validDuration} onClick={() => void resume()}>
+            <Play className="mr-2 size-4" />
+            {pending === 'resume' ? 'Resuming…' : 'Resume research'}
+          </Button>
+        </section>
+      )}
       {plan && form && value?.phase === 'review' && (
         <div className="grid gap-4 md:grid-cols-2">
-          <article className="space-y-3 rounded-lg border p-4">
-            <h3 className="flex items-center gap-2 text-sm font-medium">
-              <Database className="size-4" />
-              Available data
-            </h3>
-            <div className="flex gap-8">
-              <div>
-                <p className="text-2xl font-semibold tabular-nums">{number(plan.data.stocks)}</p>
-                <p className="text-xs text-muted-foreground">stocks</p>
-              </div>
-              <div>
-                <p className="text-2xl font-semibold tabular-nums">{number(plan.data.signals)}</p>
-                <p className="text-xs text-muted-foreground">signals</p>
-              </div>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              {plan.data.from ?? 'Start date unavailable'} –{' '}
-              {plan.data.to ?? 'End date unavailable'}
-            </p>
-            {plan.data.excluded.length > 0 && (
-              <details className="text-sm">
-                <summary className="cursor-pointer">
-                  {number(plan.data.excluded_count ?? plan.data.excluded.length)} exclusions — view
-                  reasons
-                </summary>
-                {(plan.data.excluded_count ?? 0) > plan.data.excluded.length && (
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    First {number(plan.data.excluded.length)} shown; complete reasons remain in the
-                    saved evidence.
-                  </p>
-                )}
-                <ul className="mt-2 max-h-44 space-y-2 overflow-auto text-xs text-muted-foreground">
-                  {plan.data.excluded.map((row, index) => (
-                    <li key={`${row.symbol}-${index}`}>
-                      <strong className="text-foreground">{row.symbol}</strong> · {row.reason}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </article>
+          <ResearchPlanData data={plan.data} />
           <article className="space-y-3 rounded-lg border p-4">
             <h3 className="flex items-center gap-2 text-sm font-medium">
               <Settings2 className="size-4" />
@@ -809,8 +861,9 @@ export function ResearchJourney({
               Expected time
             </h3>
             <p className="text-sm">{plan.estimate.label}</p>
+            {!replay && durationField(!canEdit)}
             <p className="text-xs text-muted-foreground">
-              Runs in the background. Saved progress is retained if recovery is needed.
+              {replay ? 'Runs in the background. Saved progress is retained if recovery is needed.' : 'Research pauses at a safe checkpoint when time runs out. Search and validation limits stay the same.'}
             </p>
             {plan.memory.considered > 0 && (
               <p className="text-xs text-muted-foreground">
@@ -864,6 +917,12 @@ export function ResearchJourney({
       )}
       {value?.phase === 'none' && (
         <div className="space-y-2 rounded-lg bg-muted/40 p-4 text-sm">
+          {(hasHistoricalBacktest(value.result?.before) || hasHistoricalBacktest(value.result?.after)) && (
+            <dl aria-label="Historical backtest outcomes" className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+              <HistoricalBacktestOutcome label="Original setup" summary={value.result?.before} />
+              <HistoricalBacktestOutcome label="Last tested setup" summary={value.result?.after} />
+            </dl>
+          )}
           <p>
             {savedStopped ? 'Your stop decision and the research completed so far are saved. No further tests were started, and no new setup is accepted.' : <>
               Research is saved with its tested results and exclusion reasons. Your previous saved
@@ -883,7 +942,7 @@ export function ResearchJourney({
           </div>
           <div>
             {savedReplay ? <p className="text-xs text-muted-foreground">Exact-settings backtest saved. No optimized setup or validation pass is claimed.</p> : <>
-              <p className="text-xs text-muted-foreground">Selected setup P&L</p>
+              <p className="text-xs text-muted-foreground">{value.result.accepted ? 'P&L of validated setup' : 'Selected setup P&L'}</p>
               <p className="mt-1 text-xl font-semibold">{money(value.result.after?.net_pnl)}</p>
             </>}
           </div>
@@ -895,6 +954,14 @@ export function ResearchJourney({
             Saved result verified on reopen. No new calculations.
           </p>
         )}
+      {value?.result?.trade_resampling && !value.decisions.some(
+        (decision) => decision.job_id === value.result?.job_id && decision.trade_resampling
+      ) && (
+        <TradeResampling
+          evidence={value.result.trade_resampling}
+          initialSearch={value.result.trade_resampling_source === 'initial_search'}
+        />
+      )}
       {value?.decisions?.length ? (
         <details className="text-sm">
           <summary className="cursor-pointer">
@@ -923,13 +990,7 @@ export function ResearchJourney({
                 <DecisionPlan decision={decision} />
                 <DecisionSettings decision={decision} />
                 <p className="mt-1 text-xs text-muted-foreground">{decision.reason}</p>
-                {decision.diagnosis && (
-                  <section aria-label="Testable hypothesis" className="mt-2 space-y-1 text-xs">
-                    <p className="font-medium">Testable hypothesis</p>
-                    <p>Expected change: {decision.diagnosis.prediction}</p>
-                    <p>Would disconfirm: {decision.diagnosis.falsifier}</p>
-                  </section>
-                )}
+                <ResearchDecisionFeedback decision={decision} />
                 {decision.stop_review && <StopReviewReasons review={decision.stop_review} />}
                 {[...new Set(decision.reasons ?? [])].filter((reason) => reason !== decision.reason).length > 0 && (
                   <section className="mt-2 space-y-1 text-xs" aria-label="Native validation findings">
@@ -967,7 +1028,7 @@ export function ResearchJourney({
           {(!value || !terminal.has(value.phase)) && !running && !awaitingApproval && (
             <Button
               onClick={() => void start()}
-              disabled={!value?.can_start || changed || stale || !!pending || !plan}
+              disabled={!value?.can_start || changed || stale || !!pending || !plan || (!replay && !validDuration)}
             >
               <Play className="mr-2 size-4" />
               {pending === 'start' ? 'Starting…' : replay ? 'Run exact backtest' : 'Start research'}

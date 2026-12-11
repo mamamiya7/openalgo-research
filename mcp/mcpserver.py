@@ -2724,6 +2724,18 @@ def research_list_runs(limit: int = 25, cursor: str | None = None, query: str = 
     return _research_call("research_list_runs", {"limit": limit, "cursor": cursor, "query": query, "status": status})
 
 
+@openalgo_tool("research", title="Research Studies and Drafts", risk=RISK_EXTERNAL_TEXT, open_world=False)
+def research_list_studies(search: str = "", limit: int = 10, offset: int = 0) -> str:
+    """Find existing account-owned drafts and study review links without starting research."""
+    return _research_call("research_list_studies", {"search": search, "limit": limit, "offset": offset})
+
+
+@openalgo_tool("research", title="Saved Research Study Verdict", risk=RISK_EXTERNAL_TEXT, open_world=False)
+def research_get_study(experiment_id: str) -> str:
+    """Read a study's saved result and stop reason without new calculations."""
+    return _research_call("research_get_study", {"experiment_id": experiment_id})
+
+
 @openalgo_tool("research", title="Preview Portfolio Research", risk=RISK_EXTERNAL_TEXT, open_world=False)
 def research_preview_portfolio(portfolio: dict) -> str:
     """Validate a portfolio referencing existing saved source_ids; never invent strategies or CSV contents. No downloads or queued job."""

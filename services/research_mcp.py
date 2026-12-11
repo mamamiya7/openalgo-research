@@ -10,9 +10,9 @@ import json
 import re
 from copy import deepcopy
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from database.research_db import ResearchSource
+from database.research_db import ResearchLibraryExperiment, ResearchLibraryJob, ResearchSource
 from services import scanner_research_service as research
 
 READ_SCOPE = "read:research"
@@ -21,6 +21,8 @@ READ_TOOLS = frozenset(
     {
         "research_capabilities",
         "research_list_sources",
+        "research_list_studies",
+        "research_get_study",
         "research_list_runs",
         "research_preview_portfolio",
         "research_get_run",
@@ -98,7 +100,36 @@ def _request_id(value):
     return value
 
 
-def _job_receipt(value):
+def _study_path(experiment_id, job_id=None):
+    experiment_id = _identifier(experiment_id, "experiment")
+    path = f"/scanner-research?experiment={experiment_id}"
+    if job_id is None:
+        return f"{path}&view=setup"
+    return f"{path}&view=results&job={_identifier(job_id, 'run')}"
+
+
+def _study_links(store, owner, job_ids):
+    """Use a study link only when the account has exactly one containing study."""
+    if not job_ids:
+        return {}
+    with store.sessions() as db:
+        rows = db.execute(
+            select(ResearchLibraryJob.job_id, func.min(ResearchLibraryExperiment.id))
+            .join(
+                ResearchLibraryExperiment,
+                ResearchLibraryExperiment.id == ResearchLibraryJob.experiment_id,
+            )
+            .where(
+                ResearchLibraryExperiment.owner == owner,
+                ResearchLibraryJob.job_id.in_(job_ids),
+            )
+            .group_by(ResearchLibraryJob.job_id)
+            .having(func.count() == 1)
+        ).all()
+    return dict(rows)
+
+
+def _job_receipt(value, experiment_id=None):
     keys = (
         "id",
         "source_id",
@@ -117,7 +148,11 @@ def _job_receipt(value):
     result = {key: value[key] for key in keys if key in value}
     if value.get("error"):
         result["message"] = "This run needs attention. Open its saved page in OpenAlgo for details."
-    result["path"] = f"/scanner-research?job={value['id']}"
+    if experiment_id is None:
+        result["path"] = f"/scanner-research?job={_identifier(value['id'], 'run')}"
+    else:
+        result["experiment_id"] = experiment_id
+        result["path"] = _study_path(experiment_id, value["id"])
     return result
 
 
@@ -202,10 +237,64 @@ def list_runs(store, owner, limit=25, cursor=None, query="", status=None):
     result = research.list_jobs(
         store, owner, page_size=limit, cursor=cursor, query=query, status=status
     )
+    studies = _study_links(store, owner, [item["id"] for item in result["items"]])
     return {
-        "items": [_job_receipt(item) for item in result["items"]],
+        "items": [_job_receipt(item, studies.get(item["id"])) for item in result["items"]],
         "next_cursor": result["next_cursor"],
     }
+
+
+def list_studies(store, owner, search="", limit=10, offset=0):
+    """Find existing account-owned Research plans without starting preparation."""
+    from services.research_library import list_experiments
+
+    result = list_experiments(store, owner, search=search, limit=limit, offset=offset)
+    return {
+        "items": [
+            {
+                "experiment_id": row["id"],
+                "name": row["name"],
+                "job_count": row["job_count"],
+                "active_job_count": row["active_job_count"],
+                "path": _study_path(row["id"]),
+            }
+            for row in result["items"]
+        ],
+        "next_offset": result["next_offset"],
+    }
+
+
+def get_study(store, owner, experiment_id):
+    """Open the study's saved verdict, including when no setup passed."""
+    from services import research_journey as journey
+
+    experiment_id = _identifier(experiment_id, "experiment")
+    state = journey.status(store, owner, experiment_id)
+    result = state.get("result")
+    result_fields = (
+        "accepted", "kind", "headline", "job_id", "choice_id", "before", "after",
+        "stopping_reason", "stopping", "verification",
+    )
+    response = {
+        "experiment_id": experiment_id,
+        "path": _study_path(experiment_id),
+        "phase": state["phase"],
+        "can_start": state["can_start"],
+        "run": state.get("run"),
+        "result": {key: result[key] for key in result_fields if key in result} if result else None,
+    }
+    saved_verification = (result or {}).get("verification") or {}
+    if result and result.get("job_id") and saved_verification.get("matched"):
+        if result.get("choice_id"):
+            opened = reopen_chosen_result(store, owner, experiment_id, result["choice_id"])
+            verification = opened["verification"]
+        else:
+            verification = journey._reopen_native(store, owner, result["job_id"])
+        if verification != saved_verification:
+            raise ValueError("The saved study and native report identities differ")
+        job_id = verification.get("report_job_id", result["job_id"])
+        response["report_path"] = _study_path(experiment_id, job_id)
+    return response
 
 
 def preview_portfolio(store, owner, portfolio):
@@ -239,7 +328,8 @@ def upload_csv(store, owner, csv_text):
 def get_run(store, owner, job_id, curve_points=100):
     _limit(curve_points, 300, "curve_points")
     job = research.get_job(store, owner, _identifier(job_id, "run"))
-    response = _job_receipt(research.job_receipt(store, job))
+    study = _study_links(store, owner, [job.id]).get(job.id)
+    response = _job_receipt(research.job_receipt(store, job), study)
     if job.status != "completed":
         return response
     report = research.read_artifact(store, job.result_artifact)["result"]
@@ -684,6 +774,8 @@ def reopen_chosen_result(store, owner, experiment_id, choice_id=None):
         raise ValueError("The chosen capital, rules or financial report changed")
     return {
         "choice": summary,
+        "experiment_id": experiment_id,
+        "path": _study_path(experiment_id, job.id),
         "summary": deepcopy(report["summary"]),
         "research_evidence": _decision_evidence(job, report),
         "verification": {
@@ -794,6 +886,8 @@ _HANDLERS = {
     for function in (
         capabilities,
         list_sources,
+        list_studies,
+        get_study,
         list_runs,
         preview_portfolio,
         run_portfolio,

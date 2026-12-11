@@ -35,6 +35,7 @@ def source(tmp_path):
         "frontend/package.json": "{}",
         "frontend/package-lock.json": "{}",
         "frontend/src/main.ts": "current source",
+        "utils/chart_sync/credentials.py": "# chart sync credential-handling code",
         "extensions/chartink/manifest.json": '{"manifest_version":3}',
         "frontend/dist/index.html": "OLD BUILD",
         ".gitignore": ".agent-native/\n.env\nresearch_data/\n*.db\n",
@@ -56,6 +57,8 @@ def source(tmp_path):
         "research_data/private.csv",
         ".agent-native/preview.html",
         "secrets.json",
+        "utils/chart_sync/credentials.json",
+        "mcp_connectors/local/connector.json",
         "test/research/token.db",
         "extensions/chartink/signals.csv",
         "extensions/chartink/node_modules/pkg/private.js",
@@ -65,6 +68,9 @@ def source(tmp_path):
         path.write_text("NEVER_SHIP_SECRET")
     (tmp_path / "research").mkdir(exist_ok=True)
     (tmp_path / "research/engine.py").write_text("# intentional new feature")
+    bundled_connector = tmp_path / "mcp_connectors/nse/connector.json"
+    bundled_connector.parent.mkdir(parents=True)
+    bundled_connector.write_text('{"module":"nse"}', encoding="utf-8")
     return tmp_path
 
 
@@ -84,6 +90,9 @@ def test_current_source_build_hashes_and_private_exclusions(source):
         names = archive.namelist()
         assert "research/engine.py" in names
         assert "extensions/chartink/manifest.json" in names
+        assert "utils/chart_sync/credentials.py" in names
+        assert "mcp_connectors/nse/connector.json" in names
+        assert "mcp_connectors/local/connector.json" not in names
         assert archive.read("app.py") == b"print('current dirty feature')"
         assert b"current.js" in archive.read("frontend/dist/index.html")
         assert "License.md" in names

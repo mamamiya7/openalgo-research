@@ -116,6 +116,55 @@ def planner_for(store, owner, job_id):
 
         choose.feedback_reference = feedback_reference
 
+        confirmed_prefixes = {}
+
+        def confirm_planning_prefix(reference, fit_name, boundary, current, prior, baseline):
+            from database.research_db import ResearchExperiment
+            from services.scanner_research_service import read_artifact
+
+            if not reference or reference.get("job_id") != job_id:
+                return False
+
+            def prefix(fit, records):
+                return {
+                    "trials": fit["trials"][:boundary],
+                    "candidates": {
+                        key: row for key, row in fit["candidates"].items()
+                        if row.get("trial_number") is not None and row["trial_number"] < boundary
+                    },
+                    "prior": records,
+                    "baseline": baseline,
+                }
+
+            binding = fingerprint(prefix(current, prior))
+            key = reference["checkpoint"], fit_name, boundary
+            # This cache lives only with the current worker's planner and
+            # keeps one digest per admitted model boundary, never an artifact.
+            if key in confirmed_prefixes:
+                return confirmed_prefixes[key] == binding
+            with store.sessions() as db:
+                experiment = db.get(ResearchExperiment, job_id)
+                if experiment is None:
+                    return False
+                identity = experiment.identity
+            archived = read_artifact(store, reference["checkpoint"])
+            if archived.get("identity") != identity:
+                return False
+            calculation = archived["state"]["calculation"]
+            fit = calculation["fits"].get(fit_name)
+            if calculation.get("active_fit") != fit_name or not fit or len(fit["trials"]) != boundary:
+                return False
+            records = [row for row in calculation["hands_off_planning"]["records"].values()
+                       if row.get("fit") == fit_name and row["index"] < boundary]
+            if not any({k:v for k,v in row.items() if k != "development_evidence"} == baseline
+                       for row in calculation["evaluations"].values()):
+                return False
+            exact = fingerprint(prefix(fit, sorted(records, key=lambda row: row["index"])))
+            confirmed_prefixes[key] = exact
+            return binding == exact
+
+        choose.confirm_planning_prefix = confirm_planning_prefix
+
         def report_controller_event(event_id, reason):
             from services import research_journey as journey
 
@@ -144,6 +193,7 @@ def planner_for(store, owner, job_id):
         from research.user_flow import normalize
 
         choose.research_flow = normalize(approved_flow)
+        choose.funding_phase = state["approved_plan"].get("funding_phase")
         if choose.research_flow["involvement"] == "guided":
 
             def gate(record):

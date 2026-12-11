@@ -58,7 +58,7 @@ def test_only_bounded_plan_starts_have_confirmation_gates(toolkit):
         "research_run_automatic",
         "research_open_supervisor",
     ]
-    assert len(instance.declared_tools) == 10
+    assert len(instance.declared_tools) == 12
     assert all("order" not in name and "portfolio" not in name for name in instance.declared_tools)
     forbidden = {"owner", "api_key", "apikey", "store", "path", "settings", "capital"}
     for name in instance.declared_tools:
@@ -115,6 +115,18 @@ def test_confirmed_open_uses_fixed_goal_trusted_identity_and_store(toolkit):
     "tool,args,operation,expected",
     [
         ("research_capabilities", (), "capabilities", {}),
+        (
+            "research_list_studies",
+            ("Five-stock", 3, 0),
+            "list_studies",
+            {"search": "Five-stock", "limit": 3, "offset": 0},
+        ),
+        (
+            "research_get_study",
+            ("c" * 32,),
+            "get_study",
+            {"experiment_id": "c" * 32},
+        ),
         ("research_list_runs", (5, None), "list_runs", {"limit": 5, "cursor": None}),
         ("research_get_run", ("b" * 32,), "get_run", {"job_id": "b" * 32, "curve_points": 10}),
         ("research_supervisor_status", ("a" * 32,), "status", {"supervisor_id": "a" * 32}),
@@ -181,7 +193,7 @@ def test_request_context_borrows_store_and_real_factory_keeps_it_out_of_session(
     assert "research_store" not in state and "extras" not in state and "api_key" not in state
     json.dumps(state)  # The actual persisted state remains JSON-safe.
     captured = []
-    monkeypatch.setattr(registry, "build_toolkits", lambda value: captured.append(value) or [])
+    monkeypatch.setattr(registry, "build_toolkits", lambda value, **_: captured.append(value) or [])
     factory = builder.tool_factory(context)
     # Even a forged persisted key cannot replace the borrowed server resource.
     state["research_store"] = forged
@@ -263,6 +275,7 @@ def test_large_evidence_keeps_verdict_and_labels_omissions(toolkit):
         "research_get_run",
         {
             "status": "stopped",
+            "path": "/scanner-research?experiment=" + "a" * 32 + "&view=setup",
             "decision": "insufficient_evidence",
             "decision_evidence": {"reasons": ["Limited independent history"]},
             "huge_report": {str(index): "x" * 700 for index in range(100)},
@@ -271,6 +284,7 @@ def test_large_evidence_keeps_verdict_and_labels_omissions(toolkit):
     parsed = payload(result)
     assert parsed["decision"] == "insufficient_evidence"
     assert parsed["decision_evidence"]["reasons"] == ["Limited independent history"]
+    assert parsed["path"] == "/scanner-research?experiment=" + "a" * 32 + "&view=setup"
     assert parsed["omitted_fields"] == ["huge_report"]
     assert "partial" not in parsed
 

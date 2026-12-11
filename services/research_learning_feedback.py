@@ -9,10 +9,8 @@ from services.research_validation_scorecard import build as scorecard
 VERSION = "research-learning-feedback-v1"
 
 
-def summarize(report, *, job_id, origin_job_id=None, diagnosis=None):
-    """Discard ledgers immediately after deriving bounded observational identities."""
+def _check_observations(report):
     card = scorecard(report)
-    summary = report.get("summary", {})
     conclusion = report.get("supervisor_validation", {})
     checks = {
         row["key"]: {"passed": row["passed"], "facts": deepcopy(row.get("facts", {}))}
@@ -20,7 +18,7 @@ def summarize(report, *, job_id, origin_job_id=None, diagnosis=None):
     }
     feasibility = conclusion.get("feasibility", {})
     operating = conclusion.get("operating_validation", {})
-    counts = feasibility.get("counts") or operating.get("decision", {}).get("capital_diagnosis")
+    counts = feasibility.get("counts") or operating.get("capacity_counts") or operating.get("decision", {}).get("capital_diagnosis")
     if (
         isinstance(counts, dict)
         and counts
@@ -31,7 +29,8 @@ def summarize(report, *, job_id, origin_job_id=None, diagnosis=None):
             feasibility.get("version") == "research-feasibility-v1"
             and feasibility.get("scope") == "feasibility_only"
         )
-        if native_complete or native_blocked:
+        capacity_checked = native_complete or card.get("evidence_kind") == "after_cost_screen"
+        if capacity_checked or native_blocked:
             unresolved = {
                 key: counts[key]
                 for key in (
@@ -44,10 +43,43 @@ def summarize(report, *, job_id, origin_job_id=None, diagnosis=None):
                 if counts.get(key, 0)
             }
             repaired = bool(
-                native_complete and counts.get("admitted_requests", 0) > 0 and not unresolved
+                capacity_checked and counts.get("admitted_requests", 0) > 0 and not unresolved
             )
             checks["feasibility"] = {"passed": repaired, "facts": deepcopy(counts)}
             checks["operating_capacity"] = deepcopy(checks["feasibility"])
+    return checks, card.get("eligible", False)
+
+
+def decision_measurement(report, diagnosis, *, source=None):
+    """Compare one diagnosed check from already-verified saved results."""
+    if not isinstance(diagnosis, dict) or diagnosis.get("version") != "research-failure-diagnosis-v1":
+        return None
+    reference = diagnosis.get("target_ref")
+    if not isinstance(reference, str) or "/" not in reference:
+        return None
+    target = reference.split("/", 1)[1]
+    checks, _ = _check_observations(report)
+    conclusion = report.get("supervisor_validation", {})
+    witness = conclusion.get("no_effect") or {}
+    before = _check_observations(source)[0].get(target) if source is not None else None
+    after = checks.get(target)
+    if witness.get("kind") == "repeated_failed_gate" and witness.get("check") == target:
+        assessment = "repeated_failure"
+    elif after is not None:
+        assessment = "target_passed" if after["passed"] else "target_failed"
+    else:
+        assessment = "target_unmeasured"
+    return {
+        "target_check": target, "before": before, "after": after,
+        "assessment": assessment, "outcome": conclusion.get("outcome"),
+    }
+
+
+def summarize(report, *, job_id, origin_job_id=None, diagnosis=None):
+    """Discard ledgers immediately after deriving bounded observational identities."""
+    checks, complete_validation = _check_observations(report)
+    summary = report.get("summary", {})
+    conclusion = report.get("supervisor_validation", {})
     return {
         "job_id": job_id,
         "origin_job_id": origin_job_id,
@@ -58,7 +90,7 @@ def summarize(report, *, job_id, origin_job_id=None, diagnosis=None):
         "net_pnl": summary.get("net_pnl"),
         "net_return_pct": summary.get("net_return_pct"),
         "closed_trades": summary.get("closed_trades"),
-        "complete_validation": card.get("eligible", False),
+        "complete_validation": complete_validation,
         "checks": checks,
         "diagnosis": (
             {

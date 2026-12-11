@@ -57,6 +57,8 @@ TOOL_SCOPES: dict[str, str] = {
     # Historical research permissions never authorize trading orders.
     "research_capabilities": SCOPE_READ_RESEARCH,
     "research_list_sources": SCOPE_READ_RESEARCH,
+    "research_list_studies": SCOPE_READ_RESEARCH,
+    "research_get_study": SCOPE_READ_RESEARCH,
     "research_list_runs": SCOPE_READ_RESEARCH,
     "research_preview_portfolio": SCOPE_READ_RESEARCH,
     "research_get_run": SCOPE_READ_RESEARCH,
