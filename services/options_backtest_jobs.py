@@ -144,11 +144,12 @@ def _date(value: object) -> date:
 
 def create_plan(owner: str, body: dict) -> dict:
     start, end = _date(body.get("start_date")), _date(body.get("end_date"))
-    if not 0 <= (end - start).days <= 6:
-        raise OptionsRequestError("Choose an entry window of up to seven calendar days.")
     source, mode = body.get("source"), body.get("coverage_mode")
     if source not in ("import", "fyers") or mode not in ("complete", "sample"):
         raise OptionsRequestError("Choose a data source and coverage mode.")
+    max_days = history.MAX_LIVE_DAYS if source == "fyers" else 45
+    if not 0 <= (end - start).days < max_days:
+        raise OptionsRequestError(f"Choose an entry window of up to {max_days} calendar days.")
     manifest, dataset = None, None
     if source == "import":
         if mode != "sample":
@@ -177,7 +178,10 @@ def create_plan(owner: str, body: dict) -> dict:
         )
     else:
         manifest = history.OptionsHistory(_cache_root()).plan(
-            start.isoformat(), end.isoformat(), mode="full" if mode == "complete" else "sample"
+            start.isoformat(),
+            end.isoformat(),
+            mode="full" if mode == "complete" else "sample",
+            selection_time=body.get("selection_time", "09:20"),
         )
         coverage = {
             key: manifest.get(key)
@@ -193,6 +197,7 @@ def create_plan(owner: str, body: dict) -> dict:
                 "pending_expiries",
                 "sessions",
                 "exit_only",
+                "selection_time",
             )
         }
         coverage.update(
@@ -201,6 +206,51 @@ def create_plan(owner: str, body: dict) -> dict:
             missing=coverage["requests_pending"],
             estimated_calls=coverage["requests_pending"],
         )
+    return _store_plan(
+        owner, source, mode, start.isoformat(), end.isoformat(), coverage, manifest, dataset
+    )
+
+
+def plan_saved_weeks(owner: str, run_ids: list[str]) -> dict:
+    if (
+        not isinstance(run_ids, list)
+        or not 2 <= len(run_ids) <= 6
+        or any(not isinstance(item, str) or len(item) != 32 for item in run_ids)
+        or len(set(run_ids)) != len(run_ids)
+    ):
+        raise OptionsRequestError("Choose two to six different saved runs from adjacent weeks.")
+    ensure_schema()
+    sources = []
+    with session_factory() as db:
+        for run_id in run_ids:
+            run = _get_owned(db, OptionsRun, run_id, owner)
+            if run.status != "completed" or not run.digest:
+                raise OptionsRequestError(
+                    "Each selected run must have completed with frozen data.", 409
+                )
+            plan = _get_owned(db, OptionsPlan, run.plan_id, owner)
+            sources.append((plan.start_date, run.id, run.digest))
+    sources.sort()
+
+    def snapshots():
+        for _, _, digest in sources:
+            with session_factory() as db:
+                dataset = _read_snapshot(db, digest)
+            yield dataset
+
+    dataset = history.combine_saved_weeks(snapshots())
+    start, end = dataset["sessions"][0], dataset["sessions"][-len(dataset["exit_only"]) - 1]
+    coverage = {
+        **dataset["coverage"],
+        "sessions": dataset["sessions"],
+        "exit_only": dataset["exit_only"],
+        "source_runs": [{"id": run_id, "data_digest": digest} for _, run_id, digest in sources],
+        "message": "Cash and positions carry across the saved weeks in one replay.",
+    }
+    return _store_plan(owner, "saved", "sample", start, end, coverage, None, dataset)
+
+
+def _store_plan(owner, source, mode, start, end, coverage, manifest, dataset):
     ensure_schema()
     with session_factory.begin() as db:
         plan = OptionsPlan(
@@ -208,8 +258,8 @@ def create_plan(owner: str, body: dict) -> dict:
             owner=owner,
             source=source,
             coverage_mode=mode,
-            start_date=start.isoformat(),
-            end_date=end.isoformat(),
+            start_date=start,
+            end_date=end,
             coverage=coverage,
             provider_plan=manifest,
             created_at=time.time(),
@@ -271,6 +321,12 @@ def start_run(owner: str, body: dict) -> dict:
         with session_factory.begin() as db:
             _expire(db)
             plan = _get_owned(db, OptionsPlan, plan_id, owner)
+            if plan.source == "fyers" and settings.get("selection_time", "09:20") != (
+                plan.coverage.get("selection_time", "09:20")
+            ):
+                raise OptionsRequestError(
+                    "Review a fresh FYERS data plan for the new selection time."
+                )
             row = OptionsRun(
                 id=uuid4().hex,
                 plan_id=plan.id,
@@ -312,6 +368,22 @@ def get_run(owner: str, run_id: str) -> dict:
         return _run_view(_get_owned(db, OptionsRun, run_id, owner), detail=True)
 
 
+def saved_report_run(owner: str, run_id: str) -> dict:
+    """Read immutable report evidence and its data plan in one scoped read."""
+    ensure_schema()
+    with session_factory() as db:
+        row = _get_owned(db, OptionsRun, run_id, owner)
+        if row.status != "completed" or row.result is None:
+            raise OptionsRequestError("The options report is available once the run is saved.", 409)
+        plan = _get_owned(db, OptionsPlan, row.plan_id, owner)
+        return {
+            **_run_view(row, detail=True),
+            "start_date": plan.start_date,
+            "end_date": plan.end_date,
+            "coverage_mode": plan.coverage_mode,
+        }
+
+
 def compare_run(owner: str, run_id: str, name: str, changes: dict) -> dict:
     """Replay an approved settings variant against the original frozen data."""
     if not isinstance(changes, dict) or not changes:
@@ -325,7 +397,7 @@ def compare_run(owner: str, run_id: str, name: str, changes: dict) -> dict:
         if isinstance(changes.get("inputs"), dict):
             settings["inputs"] = {**row.settings.get("inputs", {}), **changes["inputs"]}
         settings = replay.normalize_settings(settings)
-        if settings == row.settings:
+        if settings == replay.normalize_settings(row.settings):
             raise OptionsRequestError("These settings match the saved backtest.")
         body = {
             "name": name,

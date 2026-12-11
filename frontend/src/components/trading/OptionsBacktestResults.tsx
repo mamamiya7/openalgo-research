@@ -3,7 +3,13 @@ import { CandlestickChart } from 'lucide-react'
 import { type MouseEvent, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { agentQueryKeys, getStatus } from '@/api/agent'
-import type { OptionsPlan, OptionsResult, OptionsRun, OptionsSummary } from '@/api/optionsBacktest'
+import type {
+  OptionsFillReceipt,
+  OptionsPlan,
+  OptionsResult,
+  OptionsRun,
+  OptionsSummary,
+} from '@/api/optionsBacktest'
 import { Button } from '@/components/ui/button'
 import { keyedRows } from '@/lib/rowKeys'
 import { momentText } from '@/lib/trading/backtestFormat'
@@ -13,6 +19,7 @@ import {
   type ContractChartSelection,
   OptionsContractChartDialog,
 } from './OptionsContractChartDialog'
+import { OptionsTearSheet } from './OptionsTearSheet'
 
 const currency = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -128,6 +135,22 @@ function AgentHandoff({ runId }: { runId: string }) {
   )
 }
 
+function FillReceipt({ label, fill }: { label: string; fill: OptionsFillReceipt }) {
+  return (
+    <div className="space-y-1 rounded border p-2">
+      <p className="font-medium">{label} · {readable(fill.basis)}</p>
+      <p>
+        Reference {money(fill.reference_price)} → With slippage {money(fill.slipped_price)} → Fill{' '}
+        {money(fill.price)}
+      </p>
+      <p>
+        Slippage {money(fill.slippage_cost)} · Tick rounding {money(fill.tick_rounding_cost)} · Charges{' '}
+        {money(fill.charges.total)}
+      </p>
+    </div>
+  )
+}
+
 export function OptionsBacktestResults({
   run,
   result,
@@ -209,20 +232,16 @@ export function OptionsBacktestResults({
             ` · P&L including open positions ${money(summary.marked_pnl)}`}
         </p>
       )}
-      <div
-        className={cn(
-          'grid gap-4 border-t pt-4',
-          history.length >= 2 && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
-        )}
-      >
-        {history.length >= 2 && (
-          <section className="min-w-0 space-y-2" aria-labelledby="option-equity-title">
-            <h3 id="option-equity-title" className="text-sm font-semibold">
-              Equity curve
-            </h3>
-            <BacktestChart points={history} className="h-56" />
-          </section>
-        )}
+      {history.length >= 2 && (
+        <section className="min-w-0 space-y-2" aria-labelledby="option-equity-title">
+          <h3 id="option-equity-title" className="text-sm font-semibold">
+            Equity curve
+          </h3>
+          <BacktestChart points={history} className="h-56" />
+        </section>
+      )}
+      <OptionsTearSheet runId={run.id} />
+      <div className="border-t pt-4">
         <section className="min-w-0 space-y-2" aria-label="Options trades">
           <h3 className="text-sm font-semibold">Trades</h3>
           {!result.trades.length && (
@@ -261,6 +280,15 @@ export function OptionsBacktestResults({
                     <CandlestickChart className="size-3.5" /> View trade chart
                   </Button>
                 </div>
+                {(trade.entry_fill || trade.exit_fill) && (
+                  <details className="text-xs text-muted-foreground">
+                    <summary className="cursor-pointer font-medium">Fill details</summary>
+                    <div className="mt-1 grid gap-2 sm:grid-cols-2">
+                      {trade.entry_fill && <FillReceipt label="Buy" fill={trade.entry_fill} />}
+                      {trade.exit_fill && <FillReceipt label="Sell" fill={trade.exit_fill} />}
+                    </div>
+                  </details>
+                )}
               </li>
             ))}
             {result.open_positions.map((position) => (

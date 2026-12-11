@@ -1,10 +1,15 @@
 """Session-authenticated historical OpenScript replay routes."""
 
-from flask import Blueprint, jsonify, request, session
+from flask import Blueprint, Response, jsonify, request, session
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from services import options_backtest_jobs as jobs
 from services.options_backtest_engine import FIA_SCRIPT, normalize_settings
+from services.options_backtest_report import (
+    build_options_tear_sheet,
+    options_tear_sheet_html,
+    options_trades_csv,
+)
 from utils.session import check_signed_in
 
 options_backtest_bp = Blueprint("options_backtest_bp", __name__, url_prefix="/options-backtest")
@@ -42,6 +47,12 @@ def create_plan():
     return jsonify(jobs.create_plan(session["user"], _body())), 201
 
 
+@options_backtest_bp.post("/plan/saved-weeks")
+@check_signed_in
+def saved_weeks():
+    return jsonify(jobs.plan_saved_weeks(session["user"], _body().get("run_ids"))), 201
+
+
 @options_backtest_bp.get("/plan/<plan_id>")
 @check_signed_in
 def get_plan(plan_id):
@@ -64,6 +75,43 @@ def start_run():
 @check_signed_in
 def get_run(run_id):
     return jsonify(jobs.get_run(session["user"], run_id))
+
+
+@options_backtest_bp.get("/runs/<run_id>/tear-sheet")
+@check_signed_in
+def tear_sheet(run_id):
+    return jsonify(build_options_tear_sheet(jobs.saved_report_run(session["user"], run_id)))
+
+
+@options_backtest_bp.get("/runs/<run_id>/export/<format>")
+@check_signed_in
+def export(run_id, format):
+    exporters = {
+        "html": (options_tear_sheet_html, "text/html"),
+        "csv": (options_trades_csv, "text/csv"),
+    }
+    if format not in exporters:
+        raise jobs.OptionsRequestError("Choose HTML or CSV for the saved options report.", 404)
+    renderer, mimetype = exporters[format]
+    run = jobs.saved_report_run(session["user"], run_id)
+    return Response(
+        renderer(run),
+        mimetype=mimetype,
+        headers={
+            "Content-Disposition": f'attachment; filename="options-backtest-{run["id"]}.{format}"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@options_backtest_bp.post("/runs/<run_id>/compare")
+@check_signed_in
+def compare(run_id):
+    body = _body()
+    return jsonify(
+        jobs.compare_run(session["user"], run_id, body.get("name"), body.get("changes"))
+    ), 202
 
 
 @options_backtest_bp.post("/runs/<run_id>/cancel")

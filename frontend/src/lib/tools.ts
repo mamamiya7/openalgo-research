@@ -21,6 +21,12 @@ export const tools: Tool[] = [
     color: 'bg-teal-600',
   },
   {
+    title: 'Options Backtester',
+    description: 'Backtest NIFTY weekly calls and puts in OpenScript and review saved trades and costs',
+    href: '/tools/options-backtester',
+    color: 'bg-indigo-600',
+  },
+  {
     title: 'Strategy Builder',
     description:
       'Build multi-leg option strategies with live Greeks, payoff diagram and what-if simulators',

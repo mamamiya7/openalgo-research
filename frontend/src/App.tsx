@@ -13,6 +13,7 @@ import { useBrokerStore } from '@/stores/brokerStore'
 // Public pages
 const Home = lazy(() => import('@/pages/Home'))
 const PortfolioBacktester = lazy(() => import('@/pages/PortfolioBacktester'))
+const OptionsBacktester = lazy(() => import('@/pages/OptionsBacktester'))
 const PortfolioBacktesterResults = lazy(() => import('@/pages/PortfolioBacktesterResults'))
 const SipBacktester = lazy(() => import('@/pages/SipBacktester'))
 const SectorRotation = lazy(() => import('@/pages/SectorRotation'))
@@ -205,6 +206,7 @@ function App() {
               <Route element={<ResearchLayout />}>
                 <Route path="/scanner-research" element={<ScannerResearch />} />
                 <Route path="/tools" element={<Tools />} />
+                <Route path="/tools/options-backtester" element={<OptionsBacktester />} />
               </Route>
 
               {/* Protected routes - requires broker auth */}

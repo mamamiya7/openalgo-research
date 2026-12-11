@@ -1,6 +1,9 @@
 import type { Chart } from 'openalgo-charts'
+import { Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OptionsPlan, OptionsResult, OptionsRun, OptionsTemplate } from '@/api/optionsBacktest'
+import OptionsBacktester from '@/pages/OptionsBacktester'
+import Tools from '@/pages/Tools'
 import { renderWithQuery } from '@/test/queryRender'
 import { screen, userEvent, waitFor } from '@/test/test-utils'
 import { OptionsBacktestPanel } from './OptionsBacktestPanel'
@@ -8,6 +11,7 @@ import { OptionsBacktestPanel } from './OptionsBacktestPanel'
 const mocks = vi.hoisted(() => ({
   template: vi.fn(),
   plan: vi.fn(),
+  planSavedWeeks: vi.fn(),
   getPlan: vi.fn(),
   start: vi.fn(),
   list: vi.fn(),
@@ -250,5 +254,39 @@ describe('NIFTY options backtest', () => {
       expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ plan_id: PLAN.id }))
     )
     expect(mocks.plan).not.toHaveBeenCalled()
+  })
+
+  it('opens from Tools and starts a multiweek replay from saved data', async () => {
+    const user = userEvent.setup()
+    window.history.replaceState(null, '', '/tools')
+    mocks.list.mockResolvedValue([
+      { ...RUN, id: 'oct-first', name: 'October 12–16', status: 'completed' },
+      { ...RUN, id: 'oct-next', name: 'October 19–23', status: 'completed' },
+    ])
+    mocks.planSavedWeeks.mockResolvedValue({ ...PLAN, source: 'saved', status: 'ready' })
+    mocks.run.mockResolvedValue(RUN)
+    renderWithQuery(
+      <Routes>
+        <Route path="/tools" element={<Tools />} />
+        <Route path="/tools/options-backtester" element={<OptionsBacktester />} />
+      </Routes>
+    )
+    await user.click(screen.getByRole('link', { name: /Options Backtester/ }))
+    expect(await screen.findByRole('button', { name: 'Back to Tools' })).toBeVisible()
+    await user.selectOptions(await screen.findByLabelText('Data source'), 'saved')
+    await user.click(await screen.findByRole('checkbox', { name: 'October 12–16' }))
+    expect(screen.getByRole('button', { name: 'Review data plan' })).toBeDisabled()
+    await user.click(screen.getByRole('checkbox', { name: 'October 19–23' }))
+    await user.click(screen.getByText('Execution, contract selection and costs'))
+    await user.selectOptions(screen.getByLabelText('Fill model'), 'ohlc_protective_stop')
+    await user.click(screen.getByRole('button', { name: 'Review data plan' }))
+    expect(mocks.planSavedWeeks).toHaveBeenCalledWith(['oct-first', 'oct-next'])
+    await user.click(await screen.findByRole('button', { name: 'Run options backtest' }))
+    expect(mocks.start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan_id: PLAN.id,
+        settings: expect.objectContaining({ fill_model: 'ohlc_protective_stop' }),
+      })
+    )
   })
 })

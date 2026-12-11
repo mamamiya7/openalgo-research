@@ -16,7 +16,6 @@ MAX_ROWS = 1_250_000
 MAX_ROWS_PER_CONTRACT = 15_000
 REQUEST_LIMIT = 10  # Conservative FYERS Standard account admission limit.
 SAMPLE_PER_SIDE = 5
-REFERENCE_CLOCK = time(9, 20)
 FYERS_ORIGIN = "https://api-t1.fyers.in"
 FYERS_HISTORY = "/data/history"
 EXPIRED = FYERS_HISTORY + "/fno/expired"
@@ -52,7 +51,7 @@ def _date(value):
 
 
 def _clock(value):
-    if not isinstance(value, str) or not re.fullmatch(r"[0-2]\d:[0-5]\d", value):
+    if not isinstance(value, str) or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
         raise ValueError("Session hours must use HH:MM in IST")
     return time.fromisoformat(value)
 
@@ -149,6 +148,58 @@ def _ordered_dates(values, maximum, label):
 def normalize_dataset(payload):
     """Validate uploaded/recovered data. Uploaded source claims do not prove full coverage."""
     return _normalize_dataset(payload)
+
+
+def combine_saved_weeks(datasets):
+    """Join adjacent frozen entry periods, preserving the last exit-only session."""
+    sessions, expiries, contracts, candles = {}, set(), {}, {}
+    price_basis, exit_only, rows = "one_minute_ohlcv", None, 0
+    for dataset in datasets:
+        days, tail = dataset["sessions"], dataset["exit_only"]
+        entry_days = days[: -len(tail)]
+        if exit_only is not None and exit_only != entry_days[: len(exit_only)]:
+            raise ValueError(
+                "Choose adjacent saved entry periods with no overlap or missing sessions."
+            )
+        if any(day in sessions and day not in (exit_only or ()) for day in entry_days):
+            raise ValueError("The selected saved entry periods overlap.")
+        exit_only = tail
+        expiries.update(dataset["weekly_expiries"])
+        for day, hours in dataset["session_hours"].items():
+            if sessions.setdefault(day, hours) != hours:
+                raise ValueError("The saved datasets disagree about session hours.")
+        if len(sessions) > MAX_SESSIONS:
+            raise ValueError(f"Combine at most {MAX_SESSIONS} trading sessions.")
+        if dataset["coverage"].get("price_basis") != "one_minute_ohlcv":
+            price_basis = "minute_open_only"
+        for contract in dataset["contracts"]:
+            symbol = contract["symbol"]
+            if contracts.setdefault(symbol, contract) != contract:
+                raise ValueError("The saved datasets disagree about contract metadata.")
+            if len(contracts) > MAX_CONTRACTS:
+                raise ValueError("The combined datasets exceed the contract limit.")
+            merged = candles.setdefault(symbol, {})
+            for candle in dataset["candles"][symbol]:
+                stamp = candle["timestamp"]
+                if stamp in merged:
+                    if merged[stamp] != candle:
+                        raise ValueError("The saved datasets disagree about a shared candle.")
+                    continue
+                rows += 1
+                if rows > MAX_ROWS or len(merged) >= MAX_ROWS_PER_CONTRACT:
+                    raise ValueError("The combined datasets exceed the candle limit.")
+                merged[stamp] = candle
+    return normalize_dataset(
+        {
+            "sessions": sorted(sessions),
+            "weekly_expiries": sorted(expiries),
+            "exit_only": exit_only,
+            "session_hours": sessions,
+            "contracts": list(contracts.values()),
+            "candles": {symbol: list(series.values()) for symbol, series in candles.items()},
+            "coverage": {"source": "Combined saved options weeks", "price_basis": price_basis},
+        }
+    )
 
 
 def _normalize_dataset(payload, provider_coverage=None):
@@ -573,7 +624,7 @@ class OptionsHistory:
         self._request = request or self._fyers_request
         self._archive = archive or _Historify()
 
-    def plan(self, date_from, date_to, mode="full"):
+    def plan(self, date_from, date_to, mode="full", selection_time="09:20"):
         if mode == "complete":
             mode = "full"
         if mode not in ("full", "sample"):
@@ -582,8 +633,22 @@ class OptionsHistory:
             )
         now = self._now().astimezone(IST)
         plan = _calendar_plan(date_from, date_to, now, self._calendar_reader)
+        clock = _clock(selection_time)
+        if any(
+            not (
+                _clock(plan["session_hours"][day]["open"])
+                <= clock
+                < _clock(plan["session_hours"][day]["close"])
+            )
+            for day in plan["expiry_by_day"]
+        ):
+            raise ValueError("The selection time must fall inside each reviewed entry session.")
         cache = _Receipts(self.cache_path, create=False) if self.cache_path.is_file() else None
-        cached_plan = cache.get(self._discovery_key(date_from, date_to, mode)) if cache else None
+        cached_plan = (
+            cache.get(self._discovery_key(date_from, date_to, mode, selection_time))
+            if cache
+            else None
+        )
         known_contracts = cached_plan["contracts"] if cached_plan else None
         total = len(known_contracts) if known_contracts else None
         cached = (
@@ -608,6 +673,7 @@ class OptionsHistory:
             "date_to": date_to,
             "mode": mode,
             "source": "fyers",
+            "selection_time": selection_time,
             "message": message,
             "request_count_known": total is not None,
             "requests_total": total,
@@ -622,7 +688,14 @@ class OptionsHistory:
     def prepare(self, plan, should_cancel=None, progress=None):
         if not isinstance(plan, dict):
             raise ValueError("Review an options data plan before starting")
-        checked = self.plan(plan.get("date_from"), plan.get("date_to"), plan.get("mode", "full"))
+        checked = self.plan(
+            plan.get("date_from"),
+            plan.get("date_to"),
+            plan.get("mode", "full"),
+            plan.get("selection_time", "09:20"),
+        )
+        selection_time = checked["selection_time"]
+        selection_clock = _clock(selection_time)
         if any(
             key in plan and plan[key] != checked[key]
             for key in ("sessions", "session_hours", "expiry_by_day")
@@ -687,7 +760,7 @@ class OptionsHistory:
             symbol = item["symbol"]
             candles[symbol] = rows
             stamps = {row["timestamp"] for row in rows}
-            gaps.extend((day, symbol) for day in days if _epoch(day, REFERENCE_CLOCK) not in stamps)
+            gaps.extend((day, symbol) for day in days if _epoch(day, selection_clock) not in stamps)
             if index + 1 == total or not from_cache or (index + 1) % 20 == 0:
                 update(_progress(index + 1, total, cached, fresh))
 
@@ -696,7 +769,7 @@ class OptionsHistory:
             del receipt["message"]
             raise DataPending(
                 "selection_gaps",
-                "Every catalogue contract was checked, but some 09:20 prices are missing. "
+                f"Every catalogue contract was checked, but some {selection_time} prices are missing. "
                 "Use a labelled sample or supply a dataset with the missing observations.",
                 **receipt,
                 missing_reference_count=len(gaps),
@@ -713,9 +786,10 @@ class OptionsHistory:
             "cached_requests": cached,
             "fresh_requests": fresh,
             "missing_reference_count": len(gaps),
-            "selection_basis": "Exact 09:20 IST minute open"
+            "selection_time": selection_time,
+            "selection_basis": f"Exact {selection_time} IST minute open"
             if not gaps
-            else "Some 09:20 minute opens are unavailable",
+            else f"Some {selection_time} minute opens are unavailable",
             "lot_size_source": LOT_SOURCE,
             "tick_size_source": TICK_SOURCE,
             "calendar_source": "OpenAlgo native NSE and NFO sessions with historical CAS cutoffs",
@@ -728,11 +802,16 @@ class OptionsHistory:
             raise DataCancelled("Options data preparation was cancelled")
 
     @staticmethod
-    def _discovery_key(first, last, mode):
-        return _request_key("fyers-window-discovery", first, last, mode)
+    def _discovery_key(first, last, mode, selection_time):
+        args = (first, last, mode)
+        if mode == "sample" and selection_time != "09:20":
+            args += (selection_time,)
+        return _request_key("fyers-window-discovery", *args)
 
     def _discover(self, plan, cache, check):
-        key = self._discovery_key(plan["date_from"], plan["date_to"], plan["mode"])
+        key = self._discovery_key(
+            plan["date_from"], plan["date_to"], plan["mode"], plan["selection_time"]
+        )
         previous = cache.get(key)
         if previous is not None:
             return previous
@@ -800,7 +879,8 @@ class OptionsHistory:
 
     def _sample_contracts(self, plan, cache, catalogue, check):
         days = list(plan["expiry_by_day"])
-        key = _request_key("fyers-spot-0920", days[0], days[-1])
+        selection_time = plan["selection_time"]
+        key = _request_key(f"fyers-spot-{selection_time.replace(':', '')}", days[0], days[-1])
         spot = cache.get(key)
         if spot is None:
             self._check_cancel(check)
@@ -808,7 +888,8 @@ class OptionsHistory:
                 FYERS_HISTORY, {**_minute_params(UNDERLYING, days[0], days[-1]), "cont_flag": 0}
             )
             raw = _requested_candles(response, UNDERLYING, allow_omitted_identity=True)
-            references = {_epoch(day, REFERENCE_CLOCK): day for day in days}
+            clock = _clock(selection_time)
+            references = {_epoch(day, clock): day for day in days}
             spot = {}
             for value in raw:
                 row = _candle(value)
@@ -816,13 +897,13 @@ class OptionsHistory:
                 if day is not None:
                     if day in spot:
                         raise ValueError(
-                            f"FYERS returned duplicate 09:20 NIFTY index observations for {day}"
+                            f"FYERS returned duplicate {selection_time} NIFTY index observations for {day}"
                         )
                     spot[day] = row["open"]
             if set(days) - spot.keys():
                 raise DataPending(
                     "spot_missing",
-                    "The labelled FYERS sample requires the NIFTY index open at 09:20 on each entry date.",
+                    f"The labelled FYERS sample requires the NIFTY index open at {selection_time} on each entry date.",
                 )
             cache.put(key, spot)
 

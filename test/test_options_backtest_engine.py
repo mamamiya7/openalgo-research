@@ -10,6 +10,7 @@ from services.options_backtest_engine import (
     IST,
     OptionsBacktestCancelled,
     OptionsBacktestError,
+    normalize_settings,
     replay_options,
     validate_program,
 )
@@ -127,6 +128,19 @@ def test_independent_entries_actual_fill_stop_and_expiry_roll(compiled):
     assert report["summary"]["charges"] > 0
     assert report["summary"]["starting_cash"] == report["summary"]["peak_cash_required"]
     assert report["summary"]["net_pnl"] < report["summary"]["gross_pnl"]
+    assert ce["entry_fill"]["reference_price"] == 95
+    assert ce["entry_fill"]["slippage_cost"] == 61.75
+    assert ce["entry_fill"]["tick_rounding_cost"] == 0
+    assert ce["exit_fill"]["reference_price"] == 47
+    assert ce["exit_fill"]["slipped_price"] == 46.53
+    assert ce["exit_fill"]["price"] == 46.5
+    assert ce["exit_fill"]["tick_rounding_cost"] == 1.95
+    assert ce["charges"] == pytest.approx(
+        ce["entry_fill"]["charges"]["total"] + ce["exit_fill"]["charges"]["total"]
+    )
+    assert report["summary"]["realized_charges"] == report["summary"]["charges"]
+    assert report["summary"]["charge_breakdown"]["total"] == report["summary"]["charges"]
+    assert report["summary"]["open_position_charges"] == 0
     assert any(gap["reason"] == "square_off_delayed_to_first_quote" for gap in report["gaps"])
 
 
@@ -199,6 +213,115 @@ def test_script_settings_change_fills_and_ohlc_rows_do_not_leak(compiled):
     assert scarce["summary"]["ending_cash"] == 50
     assert scarce["summary"]["peak_cash_required"] > 50
     assert any(item["reason"] == "insufficient_cash" for item in scarce["events"])
+
+
+def test_ohlc_stop_does_not_fund_earlier_open_buy(compiled):
+    case = dataset()
+    case["weekly_expiries"] = [EXPIRY]
+    case["exit_only"] = [EXPIRY, TAIL]
+    case["contracts"] = [
+        contract for contract in case["contracts"] if contract["symbol"] in ("A-CE", "A-PE")
+    ]
+    case["coverage"]["price_basis"] = "one_minute_ohlcv"
+
+    def candle(day, clock, price, low=None):
+        return {
+            "timestamp": stamp(day, clock),
+            "open": price,
+            "high": price,
+            "low": price if low is None else low,
+            "close": price,
+        }
+
+    case["candles"] = {
+        "A-CE": [
+            candle(FROM, "09:20", 62),
+            candle(FROM, "09:23", 100),
+            candle(FROM, "10:00", 70, 40),
+            candle(EXPIRY, "09:23", 95),
+        ],
+        "A-PE": [
+            candle(FROM, "09:20", 62),
+            candle(FROM, "10:00", 93),
+            candle(FROM, "10:01", 94),
+            candle(EXPIRY, "09:23", 110),
+        ],
+    }
+    settings = {"capital": 10_500}
+    open_only = replay_options(FIA_SCRIPT, compiled, settings, case)
+    assert open_only["summary"]["closed_trades"] == 1
+    assert open_only["trades"][0]["exit_price"] == 95
+
+    settings["fill_model"] = "ohlc_protective_stop"
+    report = replay_options(FIA_SCRIPT, compiled, settings, case)
+    stopped, opposite = report["trades"]
+    assert stopped["exit_time"] == stamp(FROM, "10:00")
+    assert stopped["exit_price"] == 50
+    assert stopped["exit_fill"]["basis"] == "intrabar_stop"
+    assert opposite["entry_time"] == stamp(FROM, "10:01")
+    assert opposite["exit_reason"] == "next_session_square_off"
+    assert [
+        event["kind"] for event in report["events"] if event["time"] == stamp(FROM, "10:00")
+    ] == [
+        "rejected",
+        "exit",
+    ]
+
+    case["coverage"]["price_basis"] = "minute_open_only"
+    with pytest.raises(OptionsBacktestError, match="require one-minute OHLC"):
+        replay_options(FIA_SCRIPT, compiled, settings, case)
+
+
+def test_time_controls_use_reviewed_minutes(compiled):
+    case = dataset()
+    changed = replay_options(
+        FIA_SCRIPT,
+        compiled,
+        {"entry_start": "09:24", "entry_cutoff": "15:11", "carry_exit_time": "09:24"},
+        case,
+    )
+    assert not any(trade["entry_time"] == stamp(FROM, "09:23") for trade in changed["trades"])
+    assert changed["assumptions"]["carry_exit"].startswith("09:24 IST")
+
+    with pytest.raises(OptionsBacktestError, match="selection at or before"):
+        normalize_settings({"selection_time": "09:24"})
+    with pytest.raises(OptionsBacktestError, match="HH:MM"):
+        normalize_settings({"entry_cutoff": "15:00:00"})
+
+
+def test_missing_square_off_day_uses_first_later_quote_and_accounts_for_open_costs(compiled):
+    case = dataset()
+    case["contracts"] = [
+        contract for contract in case["contracts"] if contract["symbol"] == "NEXT-CE"
+    ]
+    case["weekly_expiries"] = [NEXT_WEEK]
+    case["exit_only"] = [EXPIRY, TAIL]
+    case["candles"] = {
+        "NEXT-CE": [
+            {"timestamp": stamp(FROM, "09:20"), "open": 62},
+            {"timestamp": stamp(FROM, "09:23"), "open": 95},
+            {"timestamp": stamp(TAIL, "09:19"), "open": 61},
+            {"timestamp": stamp(TAIL, "09:23"), "open": 115},
+        ]
+    }
+    report = replay_options(FIA_SCRIPT, compiled, {}, case)
+    (trade,) = report["trades"]
+    assert trade["exit_price"] == 61
+    assert trade["scheduled_exit_time"] == stamp(EXPIRY, "09:23")
+    assert trade["exit_time"] == stamp(TAIL, "09:19")
+    delay = next(
+        gap for gap in report["gaps"] if gap["reason"] == "square_off_delayed_to_first_quote"
+    )
+    assert delay["scheduled_time"] == trade["scheduled_exit_time"]
+    assert delay["actual_time"] == trade["exit_time"]
+
+    del case["candles"]["NEXT-CE"][2:]
+    open_report = replay_options(FIA_SCRIPT, compiled, {}, case)
+    summary = open_report["summary"]
+    assert summary["net_pnl"] == summary["realized_charges"] == 0
+    assert summary["open_position_charges"] == summary["charges"] > 0
+    assert summary["marked_pnl"] == -summary["charges"]
+    assert open_report["equity"][-1]["stale_mark"] is True
 
 
 def test_source_identity_and_cancellation(compiled):

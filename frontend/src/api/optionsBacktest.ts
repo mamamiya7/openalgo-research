@@ -4,7 +4,8 @@ import { webClient } from './client'
 
 const BASE = '/options-backtest'
 
-export type OptionsSource = 'fyers' | 'import'
+export type OptionsSource = 'fyers' | 'import' | 'saved'
+export type OptionsFillModel = 'minute_open' | 'ohlc_protective_stop'
 export type OptionsCoverageMode = 'complete' | 'sample'
 export type OptionsRunStatus =
   | 'queued'
@@ -24,6 +25,11 @@ export interface OptionsSettings {
   brokerage_flat: number
   brokerage_percent: number
   slippage_bps: number
+  selection_time?: string
+  entry_start?: string
+  entry_cutoff?: string
+  carry_exit_time?: string
+  fill_model?: OptionsFillModel
   inputs?: Record<string, InputValue>
 }
 
@@ -49,18 +55,22 @@ export interface OptionsCoverage {
   pending_expiries?: string[]
   contracts?: number
   candles?: number
+  selection_time?: string
+  source_runs?: { id: string; data_digest: string }[]
 }
 
 export interface OptionsPlanRequest {
-  source: OptionsSource
+  source: Exclude<OptionsSource, 'saved'>
   start_date: string
   end_date: string
   coverage_mode: OptionsCoverageMode
   dataset?: unknown
+  selection_time?: string
 }
 
-export interface OptionsPlan extends Omit<OptionsPlanRequest, 'dataset'> {
+export interface OptionsPlan extends Omit<OptionsPlanRequest, 'dataset' | 'source'> {
   id: string
+  source: OptionsSource
   status: string
   message?: string
   coverage: OptionsCoverage
@@ -90,6 +100,18 @@ export interface OptionsSummary {
 
 type ContractSide = 'CE' | 'PE'
 
+export interface OptionsFillReceipt {
+  reference_price: number
+  slipped_price: number
+  price: number
+  slippage_cost: number
+  tick_rounding_cost: number
+  total_price_impact: number
+  basis: string
+  bar_time: number
+  charges: Record<string, number>
+}
+
 export interface OptionsPosition {
   id: string
   symbol: string
@@ -98,11 +120,13 @@ export interface OptionsPosition {
   quantity: number
   entry_time: number
   entry_price: number
+  entry_fill?: OptionsFillReceipt
 }
 
 export interface OptionsTrade extends OptionsPosition {
   exit_time: number
   exit_price: number
+  exit_fill?: OptionsFillReceipt
   exit_reason: string
   gross_pnl: number
   net_pnl: number
@@ -183,6 +207,11 @@ export const optionsBacktest = {
     return data
   },
 
+  async planSavedWeeks(runIds: string[]) {
+    const { data } = await webClient.post<OptionsPlan>(`${BASE}/plan/saved-weeks`, { run_ids: runIds })
+    return data
+  },
+
   async getPlan(id: string, signal?: AbortSignal) {
     const { data } = await webClient.get<OptionsPlan>(`${BASE}/plan/${encodeURIComponent(id)}`, {
       signal,
@@ -192,6 +221,14 @@ export const optionsBacktest = {
 
   async start(request: OptionsRunRequest) {
     const { data } = await webClient.post<OptionsRun>(`${BASE}/runs`, request)
+    return data
+  },
+
+  async compare(id: string, name: string, changes: Partial<OptionsSettings>) {
+    const { data } = await webClient.post<OptionsRun>(`${BASE}/runs/${encodeURIComponent(id)}/compare`, {
+      name,
+      changes,
+    })
     return data
   },
 

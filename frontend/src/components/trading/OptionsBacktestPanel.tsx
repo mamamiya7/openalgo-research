@@ -6,6 +6,7 @@ import {
   isActiveOptionsRun,
   type OptionsCoverage,
   type OptionsCoverageMode,
+  type OptionsFillModel,
   type OptionsPlan,
   type OptionsPlanRequest,
   type OptionsRun,
@@ -61,6 +62,14 @@ const numericSettings = [
   { key: 'brokerage_percent', label: 'Brokerage rate (%)', min: 0, step: 'any' },
   { key: 'slippage_bps', label: 'Slippage (basis points)', min: 0, step: 'any' },
 ] as const
+
+const executionClocks = [
+  { key: 'selection_time', label: 'Contract selection', fallback: '09:20' },
+  { key: 'entry_start', label: 'First entry', fallback: '09:23' },
+  { key: 'entry_cutoff', label: 'Entry cutoff', fallback: '15:00' },
+  { key: 'carry_exit_time', label: 'Next-session exit', fallback: '09:23' },
+] as const
+type ExecutionClock = (typeof executionClocks)[number]['key']
 
 function dateAgo(days: number) {
   return new Date(Date.now() + (330 - 1440 * days) * 60_000).toISOString().slice(0, 10)
@@ -290,6 +299,16 @@ function NewOptionsRun({
   const [from, setFrom] = useState(() => preset?.plan.start_date ?? dateAgo(21))
   const [to, setTo] = useState(() => preset?.plan.end_date ?? dateAgo(15))
   const [file, setFile] = useState<File | null>(null)
+  const [savedWeeks, setSavedWeeks] = useState<string[]>([])
+  const [executionEdits, setExecutionEdits] = useState<Partial<Record<ExecutionClock, string>>>(
+    () => Object.fromEntries(executionClocks.flatMap(({ key }) => {
+      const value = preset?.run.settings?.[key]
+      return value ? [[key, value]] : []
+    }))
+  )
+  const [fillModel, setFillModel] = useState<OptionsFillModel>(
+    preset?.run.settings?.fill_model ?? 'minute_open'
+  )
   const [name, setName] = useState<string | null>(() =>
     preset ? `${preset.run.name.slice(0, 92)} copy` : null
   )
@@ -314,6 +333,12 @@ function NewOptionsRun({
   const [editorOpen, setEditorOpen] = useState(false)
   const [reviewed, setReviewed] = useState<OptionsPlan | null>(preset?.plan ?? null)
   const script = customScript ?? template.data?.script ?? ''
+  const selectionTime = executionEdits.selection_time ?? template.data?.settings.selection_time ?? '09:20'
+  const savedRuns = useQuery({
+    queryKey: RUNS_KEY,
+    queryFn: ({ signal }) => optionsBacktest.list(signal),
+    enabled: source === 'saved' && !reviewed,
+  })
   const compiled = useQuery({
     queryKey: COMPILE_KEY(script),
     queryFn: () => compileOptionsScript(script),
@@ -323,11 +348,13 @@ function NewOptionsRun({
   })
   const plan = useMutation({
     mutationFn: async () => {
+      if (source === 'saved') return optionsBacktest.planSavedWeeks(savedWeeks)
       const range =
         source === 'import' ? await readImport(file) : { start_date: from, end_date: to }
       const request: OptionsPlanRequest = {
         source,
         coverage_mode: source === 'import' ? 'sample' : mode,
+        selection_time: selectionTime,
         ...range,
       }
       return optionsBacktest.plan(request)
@@ -342,6 +369,10 @@ function NewOptionsRun({
       if (!reviewed || !compiled.data || !template.data)
         throw new Error('Review the data and script first.')
       const settings = { ...template.data.settings }
+      for (const { key, fallback } of executionClocks) {
+        settings[key] = executionEdits[key] ?? settings[key] ?? fallback
+      }
+      settings.fill_model = fillModel
       for (const { key } of numericSettings) {
         const edited = settingsEdits[key]
         if (edited === undefined) continue
@@ -409,6 +440,7 @@ function NewOptionsRun({
         </label>
       ))
   const usingTemplate = script === template.data.script
+  const canUseIntrabar = usingTemplate && reviewed?.coverage.price_basis !== 'minute_open_only'
   const waitingForExpiry =
     reviewed?.status !== 'ready' && !!reviewed?.coverage.pending_expiries?.length
   return (
@@ -437,8 +469,8 @@ function NewOptionsRun({
               />
             </label>
             <div className="flex flex-wrap gap-x-4 gap-y-1 border-y py-2 text-xs text-muted-foreground">
-              <span>09:20 contract selection</span>
-              <span>09:23 next-session exit</span>
+              <span>{selectionTime} contract selection</span>
+              <span>{executionEdits.carry_exit_time ?? '09:23'} next-session exit</span>
               {usingTemplate && <span>No profit target</span>}
             </div>
             {compiled.error && <ErrorMessage error={compiled.error} />}
@@ -458,9 +490,44 @@ function NewOptionsRun({
           </section>
           <details className="rounded-xl border bg-card p-4 sm:px-5">
             <summary className="cursor-pointer text-sm font-medium">
-              Contract selection and costs
+              Execution, contract selection and costs
             </summary>
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">{renderNumbers(false)}</div>
+            <fieldset className="mt-4 grid grid-cols-2 gap-3 border-t pt-3">
+              <legend className="text-xs text-muted-foreground">Session times (IST)</legend>
+              {executionClocks.map(({ key, label, fallback }) => (
+                <label key={key} className={LABEL}>
+                  {label}
+                  <input
+                    className={FIELD}
+                    type="time"
+                    required
+                    value={executionEdits[key] ?? template.data.settings[key] ?? fallback}
+                    onChange={(event) => {
+                      setExecutionEdits((old) => ({ ...old, [key]: event.target.value }))
+                      if (key === 'selection_time' && source === 'fyers') invalidatePlan()
+                    }}
+                  />
+                </label>
+              ))}
+            </fieldset>
+            <label className={`${LABEL} mt-4`}>
+              Fill model
+              <select
+                className={FIELD}
+                value={fillModel}
+                onChange={(event) => setFillModel(event.target.value as OptionsFillModel)}
+              >
+                <option value="minute_open">Observed one-minute opens</option>
+                <option value="ohlc_protective_stop" disabled={!canUseIntrabar}>
+                  Protective stop inside the candle (FIA template, OHLC data)
+                </option>
+              </select>
+            </label>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Slippage applies to each fill. An intrabar stop uses the candle low and can release
+              cash for new entries from the following minute. A gap through the stop uses the open.
+            </p>
           </details>
         </div>
         <section className={CARD} aria-labelledby="options-data-heading">
@@ -479,6 +546,7 @@ function NewOptionsRun({
             >
               <option value="fyers">FYERS expired options</option>
               <option value="import">Saved options dataset (JSON)</option>
+              <option value="saved">Combine saved weeks</option>
             </select>
           </label>
           {source === 'fyers' ? (
@@ -534,7 +602,7 @@ function NewOptionsRun({
             </>
           ) : reviewed ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/55 p-3 text-sm">
-              <span>Using the reviewed saved dataset.</span>
+              <span>{source === 'saved' ? 'Using the reviewed saved weeks.' : 'Using the reviewed saved dataset.'}</span>
               <Button
                 size="sm"
                 variant="outline"
@@ -544,9 +612,33 @@ function NewOptionsRun({
                   invalidatePlan()
                 }}
               >
-                Change file
+                {source === 'saved' ? 'Change weeks' : 'Change file'}
               </Button>
             </div>
+          ) : source === 'saved' ? (
+            <fieldset className="space-y-2 rounded-md border p-3">
+              <legend className="text-sm font-medium">Select two to six adjacent saved weeks</legend>
+              {savedRuns.error && <ErrorMessage error={savedRuns.error} />}
+              {savedRuns.isPending && <output className="text-sm">Loading saved weeks…</output>}
+              {savedRuns.data?.filter((run) => run.status === 'completed').map((run) => (
+                <label key={run.id} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={savedWeeks.includes(run.id)}
+                    disabled={savedWeeks.length >= 6 && !savedWeeks.includes(run.id)}
+                    onChange={(event) => {
+                      const checked = event.target.checked
+                      setSavedWeeks((old) => checked ? [...old, run.id] : old.filter((id) => id !== run.id))
+                    }}
+                  />
+                  {run.name}
+                </label>
+              ))}
+              <p className="text-xs text-muted-foreground">
+                Cash and positions carry across weeks. Start each week where the previous run’s
+                exit-only session begins.
+              </p>
+            </fieldset>
           ) : (
             <label className={LABEL}>
               Saved options JSON
@@ -564,12 +656,19 @@ function NewOptionsRun({
           )}
           {plan.error && <ErrorMessage error={plan.error} />}
           {reviewed && <PlanCard plan={reviewed} />}
+          {reviewed && fillModel === 'ohlc_protective_stop' && !canUseIntrabar && (
+            <p role="alert" className="text-sm text-destructive">
+              Choose observed one-minute opens for this dataset or script.
+            </p>
+          )}
           {start.error && <ErrorMessage error={start.error} />}
           <Button
             type="submit"
             className="w-full sm:w-auto"
             disabled={
-              pending || !compiled.data || reviewed?.status === 'blocked' || waitingForExpiry
+              pending || !compiled.data || reviewed?.status === 'blocked' || waitingForExpiry ||
+              (!reviewed && source === 'saved' && savedWeeks.length < 2) ||
+              (!!reviewed && fillModel === 'ohlc_protective_stop' && !canUseIntrabar)
             }
           >
             {reviewed && <Play className="size-4" />}
@@ -592,6 +691,7 @@ function NewOptionsRun({
           onApply={(next) => {
             setCustomScript(next)
             setScriptEdits({})
+            setFillModel('minute_open')
             setEditorOpen(false)
           }}
         />
@@ -709,6 +809,19 @@ function OptionsRunHistory({
       onReuse(preset)
     },
   })
+  const stressBps = Math.min(1000, (run.data?.settings?.slippage_bps ?? 0) + 5)
+  const stress = useMutation({
+    mutationFn: (saved: OptionsRun) => optionsBacktest.compare(
+      saved.id,
+      `${saved.name.slice(0, 92)} · ${stressBps} bps`,
+      { slippage_bps: stressBps }
+    ),
+    onSuccess: (next, previous) => {
+      void client.invalidateQueries({ queryKey: RUNS_KEY })
+      setComparisonId(previous.id)
+      onSelect(next.id)
+    },
+  })
   return (
     <div className="space-y-4">
       {jobs.error && <ErrorMessage error={jobs.error} />}
@@ -767,9 +880,21 @@ function OptionsRunHistory({
               {reuse.isPending ? 'Opening saved settings…' : 'Use these settings in a new run'}
             </Button>
           )}
+          {run.data?.result && run.data.settings && stressBps > run.data.settings.slippage_bps && (
+            <Button
+              variant="outline"
+              disabled={stress.isPending || jobs.data.some((job) => isActiveOptionsRun(job.status))}
+              onClick={() => {
+                if (run.data) stress.mutate(run.data)
+              }}
+            >
+              {stress.isPending ? 'Starting comparison…' : `Retest with ${stressBps} bps slippage`}
+            </Button>
+          )}
         </div>
       )}
       {reuse.error && <ErrorMessage error={reuse.error} />}
+      {stress.error && <ErrorMessage error={stress.error} />}
       {comparison.error && <ErrorMessage error={comparison.error} />}
       {run.data?.result && comparison.data?.result && (
         <OptionsRunComparison current={run.data} previous={comparison.data} />
@@ -796,9 +921,11 @@ function OptionsRunHistory({
 export function OptionsBacktestPanel({
   onOpenChart,
   initialScript,
+  backLabel = 'Back to Trading',
 }: {
   onOpenChart(): void
   initialScript?: string
+  backLabel?: string
 }) {
   const [query, setQuery] = useSearchParams()
   const view = query.get('options') === 'runs' ? 'runs' : 'setup'
@@ -812,14 +939,14 @@ export function OptionsBacktestPanel({
     setQuery(next, { replace: true })
   }
   return (
-    <main
+    <section
       aria-labelledby="options-backtest-heading"
       className="min-h-0 flex-1 overflow-y-auto bg-muted/25"
     >
       <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:px-6 sm:py-7">
         <header className="space-y-3 border-b pb-4">
           <Button type="button" size="sm" variant="ghost" className="-ml-2" onClick={onOpenChart}>
-            <ChevronLeft className="size-4" /> Back to Trading
+            <ChevronLeft className="size-4" /> {backLabel}
           </Button>
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
@@ -877,6 +1004,6 @@ export function OptionsBacktestPanel({
           />
         )}
       </div>
-    </main>
+    </section>
   )
 }

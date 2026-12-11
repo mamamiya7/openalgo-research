@@ -9,6 +9,7 @@ from services.options_backtest_data import (
     DataCancelled,
     DataPending,
     OptionsHistory,
+    combine_saved_weeks,
     normalize_dataset,
 )
 
@@ -115,6 +116,34 @@ def test_import_preserves_explicit_price_basis_without_promoting_coverage():
     assert data["candles"][data["contracts"][0]["symbol"]][0]["open"] == 62
 
 
+def test_connected_snapshots_keep_prior_contract_bars_for_carry():
+    first = imported()
+    next_exit = "2026-12-09"
+    shared = stamp(EXPIRY, 9, 23)
+    parent_symbol = first["contracts"][0]["symbol"]
+    first["candles"][parent_symbol].append([shared, 62, 62, 62, 62, 0])
+    second = deepcopy(first)
+    second.update(
+        sessions=[EXPIRY, next_exit],
+        exit_only=[next_exit],
+        session_hours=dict.fromkeys((EXPIRY, next_exit), first["session_hours"][EXPIRY]),
+    )
+    second["candles"][parent_symbol] = [[shared, 62, 62, 62, 62, 0]]
+    snapshots = [normalize_dataset(first), normalize_dataset(second)]
+    combined = combine_saved_weeks(snapshots)
+    assert combined["sessions"] == [FIRST, EXPIRY, next_exit]
+    assert combined["exit_only"] == [next_exit]
+    assert [bar["timestamp"] for bar in combined["candles"][parent_symbol]] == [stamp(FIRST), shared]
+    assert snapshots[0]["exit_only"] == [EXPIRY]
+    assert combine_saved_weeks(snapshots)["coverage"]["price_basis"] == "minute_open_only"
+    with pytest.raises(ValueError, match="adjacent"):
+        combine_saved_weeks([snapshots[0], snapshots[0]])
+    conflicting = deepcopy(snapshots[1])
+    conflicting["candles"][parent_symbol][0]["open"] += 1
+    with pytest.raises(ValueError, match="shared candle"):
+        combine_saved_weeks([snapshots[0], conflicting])
+
+
 @pytest.mark.parametrize(
     "value, error",
     [
@@ -155,6 +184,20 @@ def test_full_history_offline_plan_exact_cache_and_per_contract_expiry_close(tmp
     assert first["candles"] == second["candles"]
     assert second["coverage"]["cached_requests"] == 4
     assert len(provider.calls) == 6
+
+
+def test_changing_selection_time_rechecks_cached_history(tmp_path):
+    provider, archive = Provider(), Archive()
+    service = history(tmp_path, provider, archive)
+    service.prepare(service.plan(FIRST, FIRST))
+    plan = service.plan(FIRST, FIRST, selection_time="09:21")
+    assert plan["selection_time"] == "09:21"
+    assert plan["requests_cached"] == 4
+    with pytest.raises(DataPending, match="09:21 prices are missing"):
+        service.prepare(plan)
+    assert len(provider.downloads) == 4
+    with pytest.raises(ValueError, match="fall inside"):
+        service.plan(FIRST, FIRST, selection_time="09:10")
 
 
 def test_expired_quota_pauses_and_resume_uses_original_windows(tmp_path):

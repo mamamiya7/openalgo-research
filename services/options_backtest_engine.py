@@ -8,9 +8,10 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, InvalidOperation
 from importlib.metadata import version
+from itertools import pairwise
 from operator import itemgetter
 
-from sandbox.charges import compute_charges
+from sandbox.charges import NO_CHARGES, Charges, compute_charges
 from services.openscript_store import source_hash
 
 FIA_SCRIPT = """version 1
@@ -39,6 +40,15 @@ SIDES = ("CE", "PE")
 FREEZE = time(9, 20)
 SQUARE_OFF = time(9, 23)
 CUTOFF = time(15)
+MARKET_OPEN = time(9, 15)
+MARKET_CLOSE = time(15, 30)
+DEFAULT_CLOCKS = {
+    "selection_time": "09:20",
+    "entry_start": "09:23",
+    "entry_cutoff": "15:00",
+    "carry_exit_time": "09:23",
+}
+FILL_MODELS = ("minute_open", "ohlc_protective_stop")
 ZERO = Decimal(0)
 MAX_SESSIONS = 32
 MAX_CANDLES = 1_500_000
@@ -66,6 +76,22 @@ def _money(value, label, low, high):
     return amount
 
 
+def normalize_market_clock(value, label):
+    """Validate a minute-aligned clock value in the regular NSE session."""
+    try:
+        clock = time.fromisoformat(value)
+    except (TypeError, ValueError):
+        clock = None
+    if (
+        clock is None
+        or clock.tzinfo is not None
+        or value != clock.strftime("%H:%M")
+        or not MARKET_OPEN <= clock <= MARKET_CLOSE
+    ):
+        raise OptionsBacktestError(f"{label} must be an IST time from 09:15 to 15:30 (HH:MM).")
+    return value
+
+
 def normalize_settings(settings=None):
     """Return settings in the public JSON shape, with validated knobs and defaults."""
     if settings is not None and not isinstance(settings, dict):
@@ -80,7 +106,16 @@ def normalize_settings(settings=None):
         "brokerage_percent": (0, 0, 100),
         "slippage_bps": (0, 0, 1000),
     }
-    extra = settings.keys() - fields.keys() - {"capital", "inputs"}
+    extra = (
+        settings.keys()
+        - fields.keys()
+        - DEFAULT_CLOCKS.keys()
+        - {
+            "capital",
+            "inputs",
+            "fill_model",
+        }
+    )
     if extra:
         raise OptionsBacktestError("Unknown options backtest setting.")
     normalized = {
@@ -92,6 +127,19 @@ def normalize_settings(settings=None):
     lots = normalized["lots"]
     if lots != lots.to_integral_value():
         raise OptionsBacktestError("Lots must be a whole number.")
+    clocks = {
+        key: normalize_market_clock(settings.get(key, default), key.replace("_", " ").capitalize())
+        for key, default in DEFAULT_CLOCKS.items()
+    }
+    if not clocks["selection_time"] <= clocks["entry_start"] < clocks["entry_cutoff"]:
+        raise OptionsBacktestError(
+            "Choose selection at or before entry start and before the entry cutoff."
+        )
+    if clocks["carry_exit_time"] == "15:30":
+        raise OptionsBacktestError("The next-session exit must be before the 15:30 market close.")
+    fill_model = settings.get("fill_model", "minute_open")
+    if fill_model not in FILL_MODELS:
+        raise OptionsBacktestError("Choose minute-open fills or OHLC protective stops.")
     capital = settings.get("capital")
     overrides = settings.get("inputs", {})
     if not isinstance(overrides, dict) or len(overrides) > 40:
@@ -113,6 +161,8 @@ def normalize_settings(settings=None):
         if capital is not None
         else None,
         "inputs": dict(overrides),
+        **clocks,
+        "fill_model": fill_model,
     }
 
 
@@ -140,6 +190,8 @@ def validate_program(source, program, settings=None):
     if refusal is not None:
         raise OptionsBacktestError(_diagnostic(refusal))
     normalized = normalize_settings(settings)
+    if normalized["fill_model"] == "ohlc_protective_stop" and source != FIA_SCRIPT:
+        raise OptionsBacktestError("OHLC protective stops require the unchanged FIA template.")
     limits = EngineLimits(
         frames=12, instructions=2400, states=48, requests=0, drawing_objects=32, string_length=2048
     )
@@ -227,15 +279,20 @@ def _stamp(day, clock):
 _TIMESTAMP = itemgetter("timestamp")
 
 
-def _at(candles, stamp):
+def _candle_at(candles, stamp):
     index = bisect_left(candles, stamp, key=_TIMESTAMP)
     if index < len(candles) and candles[index]["timestamp"] == stamp:
-        return Decimal(str(candles[index]["open"]))
+        return candles[index]
     return None
 
 
+def _at(candles, stamp):
+    candle = _candle_at(candles, stamp)
+    return Decimal(str(candle["open"])) if candle is not None else None
+
+
 class _Market:
-    def __init__(self, dataset, lots, should_cancel):
+    def __init__(self, dataset, lots, fill_model, should_cancel):
         try:
             self.sessions = [date.fromisoformat(day) for day in dataset["sessions"]]
             self.expiries = [date.fromisoformat(day) for day in dataset["weekly_expiries"]]
@@ -288,6 +345,13 @@ class _Market:
             or self.coverage.get("mode") not in ("full", "sample")
         ):
             raise OptionsBacktestError("Invalid session, expiry or data coverage metadata.")
+        if (
+            fill_model == "ohlc_protective_stop"
+            and self.coverage.get("price_basis") != "one_minute_ohlcv"
+        ):
+            raise OptionsBacktestError(
+                "OHLC protective stops require one-minute OHLC data. Use minute-open fills here."
+            )
         for opening, closing in self.hours.values():
             if (
                 opening >= closing
@@ -309,15 +373,20 @@ class _Market:
                         raise OptionsBacktestError(
                             "Option candles must be ordered, unique and minute-aligned."
                         )
-                    _money(price, "Observed opening price", 0.0001, 1000000)
+                    opening = _money(price, "Observed opening price", 0.0001, 1000000)
+                    if fill_model == "ohlc_protective_stop":
+                        low = _money(row.get("low"), "Observed low price", 0.0001, 1000000)
+                        high = _money(row.get("high"), "Observed high price", 0.0001, 1000000)
+                        close = _money(row.get("close"), "Observed close price", 0.0001, 1000000)
+                        if not low <= min(opening, close) <= max(opening, close) <= high:
+                            raise OptionsBacktestError("Invalid OHLC prices for a protective stop.")
                 except (TypeError, KeyError) as exc:
                     raise OptionsBacktestError(
                         "An option candle is missing its timestamp or open price."
                     ) from exc
                 previous = stamp
 
-    def pick(self, day, side, settings):
-        stamp = _stamp(day, FREEZE)
+    def pick(self, day, side, settings, stamp):
         index = bisect_left(self.expiries, day)
         if index < len(self.expiries) and self.expiries[index] == day:
             index += 1
@@ -489,6 +558,38 @@ class _Position:
     entry_fee: Decimal
     last_open: Decimal
     last_time: int
+    scheduled_exit: int | None
+
+
+def _charge_breakdown(charges):
+    components = charges.as_columns()
+    components["total"] = components.pop("total_charges")
+    return {key: float(value) for key, value in components.items()}
+
+
+@dataclass(frozen=True)
+class _Fill:
+    reference: Decimal
+    slipped: Decimal
+    price: Decimal
+    slippage_cost: Decimal
+    tick_rounding_cost: Decimal
+    charges: Charges
+    basis: str
+    bar_time: int
+
+    def receipt(self):
+        return {
+            "reference_price": float(self.reference),
+            "slipped_price": float(self.slipped),
+            "price": float(self.price),
+            "slippage_cost": float(self.slippage_cost),
+            "tick_rounding_cost": float(self.tick_rounding_cost),
+            "total_price_impact": float(self.slippage_cost + self.tick_rounding_cost),
+            "charges": _charge_breakdown(self.charges),
+            "basis": self.basis,
+            "bar_time": self.bar_time,
+        }
 
 
 class _Replay:
@@ -499,8 +600,24 @@ class _Replay:
         self.settings = {
             key: Decimal(str(value))
             for key, value in settings.items()
-            if key != "inputs" and value is not None
+            if key
+            in (
+                "premium_min",
+                "premium_target",
+                "premium_max",
+                "brokerage_flat",
+                "brokerage_percent",
+                "capital",
+                "slippage_bps",
+            )
+            and value is not None
         }
+        self.clocks = {key: time.fromisoformat(settings[key]) for key in DEFAULT_CLOCKS}
+        self.carry_deadlines = {
+            day: _stamp(next_day, self.clocks["carry_exit_time"])
+            for day, next_day in pairwise(market.sessions)
+        }
+        self.intrabar_stop = settings["fill_model"] == "ohlc_protective_stop"
         self.should_cancel = should_cancel
         self.read_time = read_time
         self.capital = self.settings.get("capital")
@@ -510,9 +627,11 @@ class _Replay:
         self.trades = []
         self.events = []
         self.equity = []
-        self.flow = self.need = self.fees = self.gross = self.net = self.high = self.drawdown = ZERO
+        self.flow = self.need = self.gross = self.net = self.high = self.drawdown = ZERO
+        self.slippage_cost = self.tick_rounding_cost = self.realized_charges = ZERO
+        self.charges = NO_CHARGES
 
-    def event(self, selected, stamp, kind, price, reason=None, trade_id=None):
+    def event(self, selected, stamp, kind, price, reason=None, trade_id=None, phase=None):
         item = {
             "time": stamp,
             "symbol": selected.contract.symbol,
@@ -522,68 +641,86 @@ class _Replay:
             "reason": reason,
             "trade_id": trade_id,
         }
+        if phase is not None:
+            item["phase"] = phase
         self.events.append(item)
 
-    def fill_price(self, contract, price, buying):
+    def make_fill(self, contract, reference, stamp, buying, basis="minute_open"):
         slippage = self.settings["slippage_bps"] / 10000
-        adjusted = price * (1 + slippage if buying else 1 - slippage)
+        direction = 1 if buying else -1
+        slipped = reference * (1 + direction * slippage)
         rounding = ROUND_CEILING if buying else ROUND_FLOOR
-        return max(
+        price = max(
             contract.tick,
-            (adjusted / contract.tick).to_integral_value(rounding=rounding) * contract.tick,
+            (slipped / contract.tick).to_integral_value(rounding=rounding) * contract.tick,
         )
-
-    def charge(self, quantity, price, action):
         charges = compute_charges(
             "fno_options",
             "NFO",
-            action,
-            quantity * price,
+            "BUY" if buying else "SELL",
+            contract.quantity * price,
             self.settings["brokerage_flat"],
             self.settings["brokerage_percent"],
         )
-        return charges.total
+        return _Fill(
+            reference,
+            slipped,
+            price,
+            direction * (slipped - reference) * contract.quantity,
+            direction * (price - slipped) * contract.quantity,
+            charges,
+            basis,
+            stamp,
+        )
 
-    def close(self, side, stamp, price, why, intent=None):
+    def book_costs(self, fill):
+        self.slippage_cost += fill.slippage_cost
+        self.tick_rounding_cost += fill.tick_rounding_cost
+        self.charges += fill.charges
+
+    def close(self, side, stamp, price, why, intent=None, *, basis="minute_open"):
         position = self.positions.pop(side)
         selected = position.selected
         contract = selected.contract
-        fill = self.fill_price(contract, price, buying=False)
-        fee = self.charge(contract.quantity, fill, "SELL")
-        gross = (fill - position.fill) * contract.quantity
+        fill = self.make_fill(contract, price, stamp, buying=False, basis=basis)
+        fee = fill.charges.total
+        gross = (fill.price - position.fill) * contract.quantity
         net = gross - position.entry_fee - fee
-        self.flow += fill * contract.quantity - fee
-        self.fees += fee
+        self.flow += fill.price * contract.quantity - fee
+        self.book_costs(fill)
+        self.realized_charges += position.entry_fee + fee
         self.gross += gross
         self.net += net
         if intent is not None:
-            selected.runtime.fill(intent, fill, stamp)
+            selected.runtime.fill(intent, fill.price, stamp)
         trade = {
             **position.trade,
             "exit_time": stamp,
-            "exit_price": float(fill),
+            "exit_price": float(fill.price),
+            "exit_fill": fill.receipt(),
             "exit_reason": why,
             "gross_pnl": float(gross),
             "net_pnl": float(net),
             "charges": float(position.entry_fee + fee),
         }
         self.trades.append(trade)
-        self.event(selected, stamp, "exit", fill, why, trade["id"])
+        self.event(selected, stamp, "exit", fill.price, why, trade["id"], phase=basis)
 
     def enter(self, picked, day, stamp, price, intent):
         contract = picked.contract
-        fill = self.fill_price(contract, price, buying=True)
-        fee = self.charge(contract.quantity, fill, "BUY")
-        debit = fill * contract.quantity + fee
+        fill = self.make_fill(contract, price, stamp, buying=True)
+        fee = fill.charges.total
+        debit = fill.price * contract.quantity + fee
         self.need = max(self.need, debit - self.flow)
         if self.capital is not None and self.flow + self.capital < debit:
             if picked.evidence["status"] != "insufficient_cash":
-                self.event(picked, stamp, "rejected", fill, "insufficient_cash")
+                self.event(picked, stamp, "rejected", fill.price, "insufficient_cash")
             picked.evidence["status"] = "insufficient_cash"
             picked.runtime.reject(intent, stamp)
             return
         self.flow -= debit
-        self.fees += fee
+        self.book_costs(fill)
+        scheduled_exit = self.carry_deadlines.get(day)
         trade = {
             "id": f"{day}-{contract.side}",
             "symbol": contract.symbol,
@@ -591,13 +728,27 @@ class _Replay:
             "expiry": contract.expiry.isoformat(),
             "quantity": contract.quantity,
             "entry_time": stamp,
-            "entry_price": float(fill),
+            "entry_price": float(fill.price),
+            "entry_fill": fill.receipt(),
             "entry_fee": float(fee),
+            "scheduled_exit_time": scheduled_exit,
         }
-        self.positions[contract.side] = _Position(picked, day, trade, fill, fee, price, stamp)
+        self.positions[contract.side] = _Position(
+            picked, day, trade, fill.price, fee, price, stamp, scheduled_exit
+        )
         picked.evidence["status"] = "entered"
-        picked.runtime.fill(intent, fill, stamp)
-        self.event(picked, stamp, "entry", fill, "script_buy", trade["id"])
+        picked.runtime.fill(intent, fill.price, stamp)
+        self.event(
+            picked, stamp, "entry", fill.price, "script_buy", trade["id"], phase="minute_open"
+        )
+        if self.intrabar_stop:
+            stop = Decimal(str(round(float(fill.price) * self.inputs.get("stopFraction", 0.5), 8)))
+            self.record_stop(self.positions[contract.side], stamp, stop)
+
+    def record_stop(self, position, stamp, stop):
+        if stop is not None and "stop_price" not in position.trade:
+            position.trade["stop_price"] = float(stop)
+            self.event(position.selected, stamp, "stop", stop, trade_id=position.trade["id"])
 
     def prepare(self, day, stamp):
         selected = {}
@@ -609,7 +760,7 @@ class _Replay:
                 "highest_entry_window_open": None,
             }
             self.selections.append(evidence)
-            pick, reason = self.market.pick(day, side, self.settings)
+            pick, reason = self.market.pick(day, side, self.settings, stamp)
             if pick is None:
                 evidence["status"] = reason
                 if reason != "no_eligible_premium":
@@ -636,15 +787,35 @@ class _Replay:
         stale = any(position.last_time != stamp for position in self.positions.values())
         self.equity.append({"time": stamp, "cash": self.flow, "equity": value, "stale_mark": stale})
 
+    def stop_within_bar(self, stamp):
+        # Open actions are already complete. The range confirms a touch, but
+        # cannot fund an opposite-side opening fill earlier in the same minute.
+        for side, position in list(self.positions.items()):
+            stop_price = position.trade.get("stop_price")
+            if position.last_time != stamp or stop_price is None:
+                continue
+            candle = _candle_at(self.market.candles[position.selected.contract.symbol], stamp)
+            stop = Decimal(str(stop_price))
+            if Decimal(str(candle["low"])) <= stop:
+                self.close(
+                    side, stamp, min(stop, position.last_open), "stop_loss", basis="intrabar_stop"
+                )
+
     def session(self, day):
         open_clock, close_clock = self.market.hours[day]
         first, last = _stamp(day, open_clock), _stamp(day, close_clock)
-        freeze, square, cutoff = (_stamp(day, clock) for clock in (FREEZE, SQUARE_OFF, CUTOFF))
+        freeze = _stamp(day, self.clocks["selection_time"])
+        start = _stamp(day, self.clocks["entry_start"])
+        cutoff = _stamp(day, self.clocks["entry_cutoff"])
         entry_session = day not in self.market.exit_only and first <= freeze < last
         selected = self.prepare(day, freeze) if entry_session else {}
         if not entry_session and day not in self.market.exit_only:
             self.gaps.append(
                 {"date": day.isoformat(), "reason": "session_does_not_include_selection_time"}
+            )
+        elif entry_session and start >= last:
+            self.gaps.append(
+                {"date": day.isoformat(), "reason": "session_does_not_include_entry_window"}
             )
         missing = {}
         for side, position in self.positions.items():
@@ -664,7 +835,6 @@ class _Replay:
             for side, position in list(self.positions.items()):
                 picked = position.selected
                 contract = picked.contract
-                carried = position.session < day
                 price = (
                     _at(self.market.candles.get(contract.symbol, ()), stamp)
                     if day <= contract.expiry
@@ -675,14 +845,16 @@ class _Replay:
                     continue
                 starts = position.last_time < first or stamp == first
                 position.last_open, position.last_time = price, stamp
-                if carried and stamp >= square:
+                planned_time = position.scheduled_exit
+                if planned_time is not None and stamp >= planned_time:
                     self.close(side, stamp, price, "next_session_square_off")
-                    if stamp != square:
+                    if stamp != planned_time:
                         self.gaps.append(
                             {
                                 "date": day.isoformat(),
                                 "symbol": contract.symbol,
                                 "reason": "square_off_delayed_to_first_quote",
+                                "scheduled_time": planned_time,
                                 "actual_time": stamp,
                             }
                         )
@@ -691,9 +863,7 @@ class _Replay:
                     stamp, price, "close", starts, stamp == last - 60
                 )
                 stop = levels.get("FIA stop")
-                if stop is not None and "stop_price" not in position.trade:
-                    position.trade["stop_price"] = float(stop)
-                    self.event(picked, stamp, "stop", stop, trade_id=position.trade["id"])
+                self.record_stop(position, stamp, stop)
                 if intent is not None:
                     reason = "stop_loss" if stop is not None and price <= stop else "script_close"
                     self.close(side, stamp, price, reason, intent)
@@ -707,7 +877,7 @@ class _Replay:
                     if not entered:
                         missing[picked.contract.symbol] = missing.get(picked.contract.symbol, 0) + 1
                     continue
-                entry_window = square <= stamp < cutoff
+                entry_window = start <= stamp < cutoff
                 if entry_window:
                     highest = picked.evidence["highest_entry_window_open"]
                     picked.evidence["highest_entry_window_open"] = max(float(price), highest or 0)
@@ -734,6 +904,8 @@ class _Replay:
                     picked.evidence["status"] = "blocked_by_carried_position"
                 if intent is not None:
                     self.enter(picked, day, stamp, price, intent)
+            if self.intrabar_stop:
+                self.stop_within_bar(stamp)
             self.mark(stamp)
         for symbol, minutes in sorted(missing.items()):
             self.gaps.append(
@@ -755,22 +927,37 @@ class _Replay:
             "engine": {
                 "name": "OpenScript",
                 "version": version("openscript"),
-                "simulation_version": 1,
+                "simulation_version": 2,
                 "source_hash": source_hash(source),
                 "program_hash": "sha256:" + hashlib.sha256(program.encode()).hexdigest(),
             },
             "assumptions": {
-                "price_basis": "observed_one_minute_open_only",
-                "entry_window": "09:23–15:00 IST, closing minute excluded",
-                "selection_time": "09:20 IST",
-                "carry_exit": "09:23 IST on next listed session, at the first available open",
-                "same_minute_priority": "scheduled exits, script exits, then CE and PE entries",
-                "tick_rounding": "buy up, sell down",
+                "price_basis": "opens with OHLC-confirmed FIA protective stop touches"
+                if self.intrabar_stop
+                else "observed_one_minute_open_only",
+                "entry_window": f"{settings['entry_start']}–{settings['entry_cutoff']} IST, cutoff excluded",
+                "selection_time": f"{settings['selection_time']} IST",
+                "carry_exit": f"{settings['carry_exit_time']} IST on next listed session, at the first available open",
+                "same_minute_priority": "scheduled exits, script exits, CE and PE entries, then range stops"
+                if self.intrabar_stop
+                else "scheduled exits, script exits, then CE and PE entries",
+                "tick_rounding": "buy up, sell down, all prices floored at one tick",
                 "charge_model": "openalgo_sandbox_fno_options_current_schedule_v1",
+                "brokerage_rule": "Flat per order, percentage of turnover, or the lower when both are set.",
                 "capital_model": "automatic_cover_observed_cash_deficit"
                 if self.capital is None
                 else "fixed_starting_cash",
                 "settings": settings,
+                **(
+                    {
+                        "intrabar_stop_fill": "A low at or below the known stop confirms a touch. "
+                        "Fill at the stop minus slippage if the open was above it. "
+                        "An opening gap uses the observed open. The minute is known, and the "
+                        "ordering of individual trades within it is unknown."
+                    }
+                    if self.intrabar_stop
+                    else {}
+                ),
             },
             "coverage": self.market.coverage,
             "summary": {
@@ -778,7 +965,13 @@ class _Replay:
                 "open_trades": len(self.positions),
                 "gross_pnl": float(self.gross),
                 "net_pnl": float(self.net),
-                "charges": float(self.fees),
+                "charges": float(self.charges.total),
+                "charge_breakdown": _charge_breakdown(self.charges),
+                "realized_charges": float(self.realized_charges),
+                "open_position_charges": float(self.charges.total - self.realized_charges),
+                "slippage_cost": float(self.slippage_cost),
+                "tick_rounding_cost": float(self.tick_rounding_cost),
+                "total_price_impact": float(self.slippage_cost + self.tick_rounding_cost),
                 "max_drawdown": float(self.drawdown),
                 "peak_cash_required": float(self.need),
                 "starting_cash": float(capital),
@@ -806,7 +999,7 @@ def replay_options(source, program, settings, dataset, *, should_cancel=None, pr
     """Run a reviewed dataset through the script with a shared historical account."""
     settings = normalize_settings(settings)
     raw = validate_program(source, program, settings)
-    market = _Market(dataset, settings["lots"], should_cancel)
+    market = _Market(dataset, settings["lots"], settings["fill_model"], should_cancel)
     with _market_calendar() as read_time:
         replay = _Replay(market, raw, settings, should_cancel, read_time)
         total = len(market.sessions)
