@@ -1,0 +1,8 @@
+# Historical immutable identity fixtures use the precise SDK from source 3e4fb1fc4.
+# Do not install this package into the application environment; use --target.
+openalgo==2.0.5 \
+    --hash=sha256:c20b01e3a7413ed62b7c5d8342ecc6c01c200abf8cf13f8394e693e1ae84fc28 \
+    --hash=sha256:70303029bfccb31be58cae5036292a33eeeaae506654955586b432fab424fbe0 \
+    --hash=sha256:62458dd7d583640bd39e8a27062837d696e647bdeb262596f71abbfabbc4ba62 \
+    --hash=sha256:299b8c8745519aca2a8d7795b68b6d386d54f080aa0370a928117c3b634f63ba \
+    --hash=sha256:1fe20400e59bfaeea15877786fc5cc177b8fa8599167fbea69a3b801ad05b896

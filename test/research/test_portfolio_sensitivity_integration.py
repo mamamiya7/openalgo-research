@@ -27,6 +27,7 @@ from research.research_mandate import build as build_mandate
 pytestmark = pytest.mark.timeout(600)
 
 
+@pytest.mark.historical_sdk
 def test_v13_frozen_contracts_match_the_previous_installed_source():
     from test_portfolio_capacity_integration import prepared as previous_prepared
 

@@ -27,6 +27,10 @@ REVIEWED_ADAPTER_SHA256S = frozenset(
         REVIEWED_ADAPTER_SHA256,
         "dde80608e484f760626237f8f6496169fd8416c9da2321310ae7f686c955cb2a",
         "84476265cb44b91d53028f783e2555db552902d8bb1a551dc147a15c76a764af",
+        # Reviewed upstream 2.0.4.4 history and expiry changes: preserve NSE
+        # six-field volume, optional derivative OI, and reject malformed rows.
+        "dbe862504831bb215f997655643738515839a92f76b539da76df004738a31146",
+        "08dbf3fd2dd18eee4f731c8080af5792e1a443ee5a3889936932a5cf704905f2",
     }
 )
 MAX_ROWS = 3000

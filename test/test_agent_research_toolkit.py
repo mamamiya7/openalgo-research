@@ -129,6 +129,14 @@ def test_confirmed_open_uses_fixed_goal_trusted_identity_and_store(toolkit):
     "tool,args,operation,expected",
     [
         ("research_capabilities", (), "capabilities", {}),
+        ("research_list_runs", (), "list_runs", {"limit": 10, "cursor": None}),
+        ("research_list_studies", (), "list_studies", {"search": "", "limit": 8, "offset": 0}),
+        (
+            "research_search_archive",
+            (),
+            "search_archive",
+            {"query": "", "kind": "", "limit": 5, "offset": 0, "record_id": ""},
+        ),
         (
             "research_list_studies",
             ("Five-stock", 3, 0),

@@ -5,10 +5,11 @@ The immutable checkpoint and its mandate/manifest provide the saved provenance;
 the pure coverage contract verifies their metadata before describing actual work.
 """
 
+import hashlib
 import json
 import re
 
-from database.research_db import ResearchExperiment, ResearchJob
+from database.research_db import ResearchAttempt, ResearchExperiment, ResearchJob
 from services import scanner_research_service as artifacts
 
 VERSION = "research-method-coverage-view-v1"
@@ -75,6 +76,8 @@ def read(store, owner, job_id, *, expected_checkpoint=None):
         identity = native.identity if native else None
         kind = native.kind if native else None
         specification = native.specification if native else None
+        attempt = db.get(ResearchAttempt, job_id)
+        previous_attempt_id = attempt.previous_job_id if attempt else None
     if expected_checkpoint is not None and expected_checkpoint != checkpoint_id:
         raise CoverageChanged("Saved method details changed. Reopen the details to continue.")
     receipt = {
@@ -120,8 +123,48 @@ def read(store, owner, job_id, *, expected_checkpoint=None):
             raise ValueError("The completed method record is incomplete")
         from research.method_coverage import build
 
-        coverage = build(mandate, calculation, manifest)
+        # The submitted experiment identity seals its specification, including
+        # the numerical SDK version. Older checkpoint envelopes may lack the
+        # descriptive runtime field, but their recorded specification is available
+        # without reading the frozen price-sized inputs.
+        policy = envelope.get("policy_version")
+        versions = configured.get("versions", {})
+        if not isinstance(versions, dict):
+            raise ValueError("Saved method runtime specification changed")
+        recorded_runtime = versions.get("indicator_runtime_version")
+        checkpoint_runtime = state.get("method_registry_indicator_runtime_version")
+        if policy is not None:
+            expected_identity = hashlib.sha256(
+                artifacts.encoded(
+                    {
+                        "source_id": job.source_id,
+                        "config": json.loads(job.config),
+                        "kind": kind,
+                        "specification": configured,
+                        "policy_version": policy,
+                        **(
+                            {"previous_attempt_id": previous_attempt_id}
+                            if previous_attempt_id
+                            else {}
+                        ),
+                    }
+                )
+            ).hexdigest()
+            if not isinstance(policy, str) or expected_identity != identity:
+                raise ValueError("Saved method runtime specification identity changed")
+        elif recorded_runtime is not None or checkpoint_runtime is not None:
+            raise ValueError("Saved method runtime provenance is incomplete")
+        if checkpoint_runtime is not None and checkpoint_runtime != recorded_runtime:
+            raise ValueError("Saved method checkpoint runtime differs from its specification")
+        coverage = build(
+            mandate,
+            calculation,
+            manifest,
+            indicator_runtime_version=recorded_runtime,
+        )
         receipt.update(
+            indicator_runtime_version=recorded_runtime,
+            registry_runtime_basis="recorded" if recorded_runtime is not None else "legacy_reference",
             available=coverage.get("status") == "available",
             reason=None if coverage.get("status") == "available" else receipt["reason"],
             coverage=coverage if coverage.get("status") == "available" else None,

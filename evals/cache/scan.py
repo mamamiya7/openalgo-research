@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import ast
 import math
+import os
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -30,6 +31,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 EXCLUDED_DIRS: frozenset[str] = frozenset(
     {
+        ".agent-native",
         ".claude",
         ".git",
         ".github",
@@ -104,13 +106,14 @@ class _Module:
 def runtime_files(root: Path = REPO) -> list[Path]:
     """Every Python file the running platform can import, sorted."""
     found = []
-    for path in root.rglob("*.py"):
-        relative = path.relative_to(root)
-        if relative.parts[0] in EXCLUDED_DIRS or "__pycache__" in relative.parts:
-            continue
-        if len(relative.parts) == 1 and relative.name in EXCLUDED_FILES:
-            continue
-        found.append(path)
+    for current, directories, files in os.walk(root):
+        directory = Path(current)
+        directories[:] = [name for name in directories if name != "__pycache__"]
+        if directory == root:
+            directories[:] = [name for name in directories if name not in EXCLUDED_DIRS]
+        for name in files:
+            if name.endswith(".py") and not (directory == root and name in EXCLUDED_FILES):
+                found.append(directory / name)
     return sorted(found)
 
 

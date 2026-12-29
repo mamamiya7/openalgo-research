@@ -1100,7 +1100,9 @@ def change_password():
     # Handle POST requests - change password
     # Support both JSON and form data
     if request.is_json:
-        data = request.get_json()
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"status": "error", "message": "Invalid password request"}), 400
         old_password = data.get("old_password") or data.get("current_password")
         new_password = data.get("new_password")
         confirm_password = data.get("confirm_password", new_password)
@@ -1108,6 +1110,12 @@ def change_password():
         old_password = request.form.get("old_password") or request.form.get("current_password")
         new_password = request.form.get("new_password")
         confirm_password = request.form.get("confirm_password", new_password)
+
+    if not all(
+        isinstance(value, str) and value
+        for value in (old_password, new_password, confirm_password)
+    ):
+        return jsonify({"status": "error", "message": "All fields are required"}), 400
 
     username = session["user"]
     user = User.query.filter_by(username=username).first()

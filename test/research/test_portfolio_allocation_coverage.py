@@ -225,6 +225,7 @@ def test_resealed_inconsistent_allocation_metadata_fails_closed(cases, damage):
         build(*values)
 
 
+@pytest.mark.historical_sdk
 def test_saved_v15_coverage_identity_remains_exact():
     from test_recommendation_seeds import prepared
 

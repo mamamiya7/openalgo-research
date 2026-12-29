@@ -184,7 +184,7 @@ def test_write_failure_does_not_publish_checkpoint_or_swallow_quota_error(store,
     def fail(*args):
         raise ValueError("storage quota reached")
 
-    monkeypatch.setattr("services.research_development_evidence.save_artifact", fail)
+    monkeypatch.setattr("services.scanner_research_service.save_artifact", fail)
     with pytest.raises(ValueError, match="quota"):
         writer.retain(report, search_identity=binding["search_identity"], **context)
     assert writer.snapshot()["entries"] == {}

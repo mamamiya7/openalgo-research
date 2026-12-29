@@ -89,6 +89,7 @@ def test_exact_legacy_prefix_four_new_stock_choices_and_no_new_families():
         ),
     ],
 )
+@pytest.mark.historical_sdk
 def test_legacy_gate_and_recipe_hashes_are_unchanged(saved_context, identifier, expected):
     source, evidence = saved_context
     assert fingerprint(joint.recipe()) == (

@@ -44,6 +44,12 @@ def _pair(root: Path, path: Path, name: str, **fields: object) -> inventory.Clas
     return inventory.Classified(found, _cache_entry(found.id, **fields))
 
 
+def test_runtime_scan_excludes_native_research_scratch(tmp_path: Path) -> None:
+    real = _write(tmp_path, "research/sdk.py", "cache = {}")
+    _write(tmp_path, ".agent-native/historical-reference/research/sdk.py", "cache = {}")
+    assert scan.runtime_files(tmp_path) == [real]
+
+
 def test_module_level_ttlcache_is_found_with_its_bound(tmp_path: Path) -> None:
     path = _write(
         tmp_path,

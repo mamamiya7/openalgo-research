@@ -1162,7 +1162,11 @@ def _prepare_inputs(
                 "calculation": (saved or {}).get("calculation"),
                 **{
                     key: saved[key]
-                    for key in ("development_evidence", "research_mandate")
+                    for key in (
+                        "development_evidence",
+                        "research_mandate",
+                        "method_registry_indicator_runtime_version",
+                    )
                     if saved and key in saved
                 },
             },
@@ -1197,7 +1201,11 @@ def _prepare_inputs(
                 "calculation": (saved or {}).get("calculation"),
                 **{
                     key: saved[key]
-                    for key in ("development_evidence", "research_mandate")
+                    for key in (
+                        "development_evidence",
+                        "research_mandate",
+                        "method_registry_indicator_runtime_version",
+                    )
                     if saved and key in saved
                 },
             },
@@ -1323,6 +1331,7 @@ def run(
             from research.automatic_hypotheses import (
                 run as automatic_run,
             )
+            from research.automatic_walk_forward import search_binding_inputs
             from research.report_contract import fingerprint
             from research.research_mandate import build as build_mandate
             from research.research_mandate import verify as verify_mandate
@@ -1341,7 +1350,6 @@ def run(
                 ALLOCATION_VERSION,
             ):
                 from research.automatic_walk_forward import run as automatic_run
-                from research.automatic_walk_forward import search_binding_inputs
 
             if not job_id:
                 raise ValueError("Smart research needs its durable job identity")
@@ -1438,12 +1446,21 @@ def run(
                     raise ValueError("Automatic stability research needs its durable job identity")
                 claim(store, owner, inputs_id, evidence, job_id)
 
+        recorded_method_runtime = (saved or {}).get("method_registry_indicator_runtime_version")
+        frozen_runtime = evidence.get("versions", {}).get("indicator_runtime_version")
+        if recorded_method_runtime is not None and recorded_method_runtime != frozen_runtime:
+            raise ValueError("Saved method indicator runtime differs from frozen inputs")
+        if frozen_runtime != "2.0.5":
+            recorded_method_runtime = frozen_runtime
+
         def persist_automatic(state, counts, *, _owned=None):
             retained = {}
             if development_writer is not None:
                 development_writer.reconcile(state["evaluations"])
                 retained["development_evidence"] = development_writer.snapshot()
                 retained["research_mandate"] = research_mandate
+                if recorded_method_runtime is not None:
+                    retained["method_registry_indicator_runtime_version"] = recorded_method_runtime
             payload = {
                 "phase": "calculation",
                 "inputs_artifact": inputs_id,

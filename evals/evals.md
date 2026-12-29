@@ -488,7 +488,9 @@ client registration).
 | first frame p95 | agent-performance | budget | at most 1500 ms (ci), 500 ms (local) | under 200 ms on the reference machine |
 | tool definition bytes | agent-performance | budget | at most 70,000 | 54,255 bytes for 34 tools, sent on every model request |
 | system prompt bytes | agent-performance | budget | at most 40,000 | 30,091 bytes, sent on every model request |
-| tools offered | agent-performance | budget | at most 40 | 34 on a chat without trading |
+| tools offered | agent-performance | budget | at most 43 total | 34 on the original chat without trading; up to three reviewed historical actions require their own approval |
+| ordinary tools offered | agent-performance | budget | at most 40 | preserves the original budget for every tool outside the three approval-gated historical actions |
+| reviewed research approval tools offered | agent-performance | budget | at most 3 | counts only `research_run_automatic`, `research_open_supervisor` and `compare_options_backtest` with actual confirmation gates |
 | model requests per quote turn | agent-performance | budget | at most 2 | one tool call and one answer |
 | SQL statements per turn | agent-performance | budget, on the `statements-per-turn-within-budget` case | at most 60 | 39 or 40 per quote turn when set |
 | SQL statements per turn, ceiling | agent-performance | budget, counted while the case is a known failure | at most 62 | the measured 61 on 18 Dec plus 1, so a further rise fails the run |

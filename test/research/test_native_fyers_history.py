@@ -119,8 +119,10 @@ def test_contradictory_or_malformed_empty_response_is_a_failure(native, reply):
 def test_successful_first_chunk_does_not_hide_failed_second_chunk(native):
     invoke, calls, sleeps = native
     with pytest.raises(Exception, match="Error fetching historical data"):
-        invoke([{"s": "ok", "candles": [CANDLE]}, {"s": "error", "code": 503}], last="2025-11-03")
+        invoke([{"s": "ok", "candles": [CANDLE]}, {"s": "error", "code": 503}], last="2026-01-03")
     assert len(calls) == 2
+    assert "range_to=2026-01-02&" in calls[0]
+    assert "range_from=2026-01-03&" in calls[1]
     assert len(set(calls)) == 2
     assert len(set(calls[1:])) == 1
     assert sleeps == []
@@ -128,7 +130,7 @@ def test_successful_first_chunk_does_not_hide_failed_second_chunk(native):
 
 def test_confirmed_empty_second_chunk_preserves_valid_first_chunk(native):
     invoke, calls, sleeps = native
-    result = invoke([{"s": "ok", "candles": [CANDLE]}, NO_DATA], last="2025-11-03")
+    result = invoke([{"s": "ok", "candles": [CANDLE]}, NO_DATA], last="2026-01-03")
     assert result.to_dict(orient="records") == [
         {
             "timestamp": CANDLE[0],
@@ -137,7 +139,6 @@ def test_confirmed_empty_second_chunk_preserves_valid_first_chunk(native):
             "low": 99,
             "close": 101,
             "volume": 25,
-            "oi": 0,
         }
     ]
     assert len(calls) == 2

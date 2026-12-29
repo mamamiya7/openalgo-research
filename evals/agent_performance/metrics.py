@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 import statistics
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 
 from evals.agent_performance.workload import TurnSample
 from evals.common.results import Measurement
 from evals.common.timing import RunStats, spread
 
 Runs = Sequence[Sequence[TurnSample]]
+
+# These reviewed historical operations must have their own approval prompt.
+RESEARCH_APPROVAL_TOOLS = frozenset(
+    {
+        "research_run_automatic",
+        "research_open_supervisor",
+        "compare_options_backtest",
+    }
+)
 
 
 def _stats(runs: Runs, value: Callable[[TurnSample], float | None]) -> RunStats | None:
@@ -36,12 +45,18 @@ def timing(runs: Runs) -> list[Measurement]:
     return found
 
 
-def sizes(samples: Sequence[TurnSample], tool_count: int) -> list[Measurement]:
-    """What the model is sent on a turn's first request, and how many requests a turn takes."""
+def sizes(
+    samples: Sequence[TurnSample], tool_names: Iterable[str], approved_research: Iterable[str]
+) -> list[Measurement]:
+    """Bytes, whole tool counts and request counts, with reviewed historical approvals separated."""
+    names = set(tool_names)
+    research_approvals = names & RESEARCH_APPROVAL_TOOLS & set(approved_research)
     return [
         Measurement("tool_definition_bytes", float(max(s.tool_bytes for s in samples)), "bytes"),
         Measurement("system_prompt_bytes", float(max(s.system_bytes for s in samples)), "bytes"),
-        Measurement("tools_offered", float(tool_count), "tools"),
+        Measurement("tools_offered", float(len(names)), "tools"),
+        Measurement("ordinary_tools_offered", float(len(names - research_approvals)), "tools"),
+        Measurement("research_approval_tools_offered", float(len(research_approvals)), "tools"),
         Measurement(
             "model_requests_per_turn",
             float(statistics.median(s.model_requests for s in samples)),

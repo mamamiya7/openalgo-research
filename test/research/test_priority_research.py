@@ -269,6 +269,7 @@ def test_coverage_reconstructs_global_axis_and_rejects_resealed_changed_priority
         build(*changed)
 
 
+@pytest.mark.historical_sdk
 def test_v10_frozen_fixture_and_registry_never_acquire_priority_defaults():
     legacy = execution_prepared()
     assert fingerprint(legacy) == "a8edf64efdb406c515cf0e4447b36933abf24204d38f9f98914da37e2b9d40c0"

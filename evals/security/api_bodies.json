@@ -1,4 +1,5 @@
 {
+  "POST research_mcp_api.research_api_tool": {"name": "research_list_sources", "arguments": {}},
   "_about": "A body per '<METHOD> <endpoint>' for an /api/v1 endpoint whose schema the generic rules in api_bodies.py cannot fill. The apikey is added by the suite.",
   "POST api_v1.chart_chart_preferences_resource": {
     "preferences": {

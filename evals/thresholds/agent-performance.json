@@ -41,8 +41,18 @@
     },
     {
       "measurement": "tools_offered",
+      "max": 43,
+      "reason": "The original 40-tool budget plus at most three local historical research actions whose schemas must be offered whole for explicit user confirmation. The original count remains enforced separately on every other tool."
+    },
+    {
+      "measurement": "ordinary_tools_offered",
       "max": 40,
-      "reason": "34 tools on a chat without trading when first measured; past 40 a model picks the wrong tool more often."
+      "reason": "The original direct tool budget. All other tools count here, including any research function that lacks its required real confirmation gate."
+    },
+    {
+      "measurement": "research_approval_tools_offered",
+      "max": 3,
+      "reason": "Only research_run_automatic, research_open_supervisor and compare_options_backtest, when their real toolkit declares confirmation, can count toward this addition."
     },
     {
       "measurement": "model_requests_per_turn",

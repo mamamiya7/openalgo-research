@@ -405,6 +405,7 @@ def test_oversized_metadata_is_rejected_before_traversing_history_objects():
         ),
     ],
 )
+@pytest.mark.historical_sdk
 def test_execution_extension_preserves_legacy_coverage_bytes(version, expected):
     assert fingerprint(build(*prepared_metadata(version=version))) == expected
 

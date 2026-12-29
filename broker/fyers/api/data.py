@@ -728,13 +728,21 @@ class BrokerData:
                     # same reply can stop at volume. Each row is sized on its
                     # own, since taking the width from the first row failed
                     # the whole request when a later row was longer.
-                    df = pd.DataFrame(
-                        [
-                            [*candle[:6], (candle[6] or 0) if len(candle) > 6 else 0]
+                    if any(
+                        not isinstance(candle, (list, tuple)) or len(candle) not in (6, 7)
+                        for candle in candles
+                    ):
+                        raise ValueError("Fyers history returned a malformed candle")
+                    columns = ["timestamp", "open", "high", "low", "close", "volume"]
+                    if enable_oi:
+                        columns.append("oi")
+                        records = [
+                            [*candle[:6], (candle[6] or 0) if len(candle) == 7 else 0]
                             for candle in candles
-                        ],
-                        columns=["timestamp", "open", "high", "low", "close", "volume", "oi"],
-                    )
+                        ]
+                    else:
+                        records = [candle[:6] for candle in candles]
+                    df = pd.DataFrame(records, columns=columns)
 
                     dfs.append(df)
                     logger.debug(

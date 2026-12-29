@@ -244,6 +244,29 @@ def _change_from_the_app(site, sign_in, password=FIRST, current=ORIGINAL):
     )
 
 
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/auth/change", {"json": {}}),
+        ("/auth/change", {"json": ["invalid"]}),
+        ("/auth/change", {"json": {"old_password": 12, "new_password": FIRST}}),
+        ("/auth/change", {"json": {"old_password": ORIGINAL, "new_password": 12}}),
+        ("/auth/change", {"data": {"new_password": FIRST}}),
+        ("/auth/change-password", {"data": {"new_password": FIRST}}),
+    ],
+)
+def test_bad_password_change_keeps_password_and_devices(
+    path, body, site, signed_in_browser, devices, users, published
+):
+    client = site.app.test_client()
+    signed_in_browser(client)
+    response = client.post(path, **body)
+    assert response.status_code == 400
+    assert _stored_password_is(users, ORIGINAL)
+    assert not published
+    assert all(svc.live_grant(d["device_id"]) is not None for d in devices)
+
+
 WAYS = pytest.mark.parametrize(
     "store_password",
     [_reset_by_authenticator, _reset_by_emailed_link, _change_on_profile, _change_from_the_app],

@@ -15,6 +15,7 @@ from evals.agent_performance.suite import (
     MEMORY_TURNS_CASE,
     QUOTE_TURNS,
     STATEMENTS_CASE,
+    approved_research_tools,
     asked_cases,
     statements_budget,
 )
@@ -71,14 +72,34 @@ class TestMeasurements:
 
     def test_sizes_take_the_largest_request_and_the_median_request_count(self):
         found = by_name(
-            metrics.sizes([GOOD, replace(GOOD, tool_bytes=60000, model_requests=3), GOOD], 34)
+            metrics.sizes(
+                [GOOD, replace(GOOD, tool_bytes=60000, model_requests=3), GOOD],
+                [f"tool_{index}" for index in range(34)],
+                (),
+            )
         )
         assert found == {
             "tool_definition_bytes": 60000.0,
             "system_prompt_bytes": 30000.0,
             "tools_offered": 34.0,
+            "ordinary_tools_offered": 34.0,
+            "research_approval_tools_offered": 0.0,
             "model_requests_per_turn": 2.0,
         }
+
+    def test_only_the_reviewed_and_confirmation_gated_tools_have_a_separate_count(self):
+        named = metrics.RESEARCH_APPROVAL_TOOLS
+        assert approved_research_tools() == named
+        found = by_name(
+            metrics.sizes(
+                [GOOD],
+                named | {"get_quote", "other_approval"},
+                {"research_run_automatic", "research_open_supervisor", "other_approval"},
+            )
+        )
+        assert found["tools_offered"] == 5.0
+        assert found["ordinary_tools_offered"] == 3.0
+        assert found["research_approval_tools_offered"] == 2.0
 
     def test_statements_are_the_median_and_the_most_in_one_turn(self):
         found = by_name(metrics.database([GOOD, replace(GOOD, statements=45), GOOD], 1))

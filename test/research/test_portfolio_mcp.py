@@ -249,8 +249,8 @@ def rpc(client, name, arguments=None, scope="read:research", sub="71"):
     ).json
 
 
-def test_remote_scopes_and_subject_bind_every_research_action(app, client, transports):
-    _, server = transports
+def test_remote_scopes_and_subject_bind_every_research_action(app, client, transports, monkeypatch):
+    mcp_http, server = transports
     uploaded = rpc(
         client,
         "research_upload_csv",
@@ -274,6 +274,13 @@ def test_remote_scopes_and_subject_bind_every_research_action(app, client, trans
     for subject in ("", "999"):
         assert "error" in rpc(client, "research_list_sources", sub=subject)
     assert "error" in rpc(client, "research_list_sources", {"owner": "other-account"})
+    # Research grants can never route an order. Exercise both independent fences.
+    monkeypatch.setattr(mcp_http, "order_placement_allowed", lambda: False)
+    assert (
+        rpc(client, "place_order", scope="read:research write:research")["error"]["message"]
+        == "order_placement_off"
+    )
+    monkeypatch.setattr(mcp_http, "order_placement_allowed", lambda: True)
     assert (
         rpc(client, "place_order", scope="read:research write:research")["error"]["message"]
         == "insufficient_scope"

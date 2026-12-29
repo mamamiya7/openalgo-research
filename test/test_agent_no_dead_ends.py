@@ -138,6 +138,9 @@ RUNS_BARE = {
     "get_holdings": "reads every holding, with its card",
     "get_orderbook": "reads the day's order book, with its card",
     "usage_report": "reads this week's agent usage, read-only",
+    "research_list_runs": "reads the first 10 account-owned saved runs",
+    "research_list_studies": "reads the first 8 account-owned studies",
+    "research_search_archive": "reads the first 5 account-owned archive records",
 }
 #: Of those, the ones an engine is offered: the chart tools stay on the chart.
 RUNS_BARE_ON_ENGINES = frozenset(

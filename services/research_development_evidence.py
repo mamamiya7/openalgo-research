@@ -7,12 +7,12 @@ from copy import deepcopy
 from research import development_evidence as contract
 from research.owned_entry_features import owned_json_bounds
 from research.report_contract import fingerprint
+from services import scanner_research_service as artifacts
 from services.scanner_research_service import (
     _artifact_publication,
     _save_owned_artifact,
     encoded,
     read_artifact,
-    save_artifact,
 )
 
 VERSION = "research-development-evidence-manifest-v1"
@@ -195,7 +195,7 @@ class DevelopmentEvidenceWriter:
             else:
                 # Publish completely before the checkpoint references this shard.
                 # Release the artifact writer before its metadata transaction.
-                descriptor["inputs_artifact"] = save_artifact(self.store, shard)
+                descriptor["inputs_artifact"] = artifacts.save_artifact(self.store, shard)
         previous = self.entries.get(key)
         if previous is not None and previous != descriptor:
             raise ValueError("A recorded development evaluation changed")

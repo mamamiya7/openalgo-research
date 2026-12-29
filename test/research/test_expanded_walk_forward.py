@@ -296,6 +296,7 @@ def test_expanded_context_is_released_on_failure_and_not_prepared_after_cancella
     assert len(contexts) == 1
 
 
+@pytest.mark.historical_sdk
 def test_legacy_v8_complete_evidence_result_and_checkpoint_remain_byte_exact():
     value = legacy_prepared()
     result, state = execute(value, AccountEngine(value))

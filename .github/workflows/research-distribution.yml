@@ -72,6 +72,10 @@ jobs:
           python-version: '3.12'
           enable-cache: true
       - run: uv sync --frozen --extra research
+      - name: Install checksum-pinned historical indicator SDK for immutable fixtures
+        run: >-
+          uv --no-config pip install --no-deps --only-binary=:all: --require-hashes
+          --target .agent-native/research-historical-sdk-2.0.5 -r test/research/historical-sdk-requirements.txt
       - run: uv run --no-sync python tools/research_check.py
       - name: Optional OpenAlgo Rust SDK and small saved-account contracts
         if: matrix.slice_index == 0
@@ -461,6 +465,10 @@ jobs:
                       'tests must be in this run, alongside documentation and this workflow.\n'
                   )
       - run: uv sync --frozen --extra research
+      - name: Install checksum-pinned historical indicator SDK for immutable fixtures
+        run: >-
+          uv --no-config pip install --no-deps --only-binary=:all: --require-hashes
+          --target .agent-native/research-historical-sdk-2.0.5 -r test/research/historical-sdk-requirements.txt
       - run: uv run --no-sync python tools/research_check.py
       - name: Qualify the scoped workflow contracts
         run: uv run --no-sync pytest test/research/test_release_workflow.py -q

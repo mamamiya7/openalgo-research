@@ -6,11 +6,14 @@
  * the missing dash for it, and a zero the server did send still reads 0.00.
  */
 
-import { render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderWithQuery } from '@/test/queryRender'
 
 vi.mock('@/hooks/useOrderEventRefresh', () => ({ useOrderEventRefresh: () => {} }))
+vi.mock('@/api/researchLibrary', () => ({
+  loadResearchActivity: async () => ({ items: [], total: 0, worker_online: true }),
+}))
 
 import Dashboard from './Dashboard'
 
@@ -46,11 +49,7 @@ afterEach(() => {
 
 describe('Dashboard funds', () => {
   it('reads -- for a figure the server did not send, never 0.00', async () => {
-    render(
-      <MemoryRouter>
-        <Dashboard />
-      </MemoryRouter>
-    )
+    renderWithQuery(<Dashboard />)
 
     await waitFor(() => expect(figure('Available Balance')).toBe('1.25L'))
     expect(figure('Collateral')).toBe('--')

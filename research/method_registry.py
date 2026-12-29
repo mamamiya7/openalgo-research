@@ -81,7 +81,7 @@ _SPECS = (
         "Pinned OpenAlgo Wilder RSI; mean initial gains/losses, then Wilder smoothing; native zero-loss result100 retained, including flat windows",
         ("stock_daily_close",),
         "100 prior consecutive closes; only registered period/operator/threshold tuples",
-        "openalgo.ta.rsi@2.4.1",
+        "openalgo.ta.rsi@2.0.5",
     ),
     MethodSpec(
         "bollinger",
@@ -89,7 +89,7 @@ _SPECS = (
         "Close minus selected20-session band; population variance ddof=0; multiplier2; zero-width bands unknown",
         ("stock_daily_close",),
         "20 prior consecutive closes",
-        "openalgo.ta.bbands@2.4.1",
+        "openalgo.ta.bbands@2.0.5",
     ),
     MethodSpec(
         "atr",
@@ -97,7 +97,7 @@ _SPECS = (
         "100*Wilder ATR14/last_close; first true range high-low; zero ATR is defined",
         ("stock_daily_ohlc",),
         "100 prior consecutive OHLC observations",
-        "openalgo.ta.atr@2.4.1",
+        "openalgo.ta.atr@2.0.5",
     ),
     MethodSpec(
         "relative_strength",
@@ -227,12 +227,22 @@ def pinned_hypotheses(recipe_version=RECIPE_VERSION):
     return values
 
 
-def catalog(recipe_version=RECIPE_VERSION):
-    """Return fresh JSON definitions; module state contains immutable tuples only."""
+def catalog(recipe_version=RECIPE_VERSION, *, indicator_runtime_version=None):
+    """Return the frozen reference registry or a recorded SDK-specific description.
+
+    Earlier metadata lacks the runtime field. Its original V1 registry is
+    immutable, and must not be relabelled by the currently installed SDK.
+    """
+    if indicator_runtime_version not in (None, "2.0.5", "2.4.1"):
+        raise ValueError("Saved method indicator runtime is unsupported")
     rows = pinned_hypotheses(recipe_version)
     methods = []
     for spec in _SPECS:
         method = asdict(spec)
+        if indicator_runtime_version and spec.implementation.startswith("openalgo.ta."):
+            method["implementation"] = (
+                spec.implementation.split("@", 1)[0] + "@" + indicator_runtime_version
+            )
         if (
             recipe_version
             in (

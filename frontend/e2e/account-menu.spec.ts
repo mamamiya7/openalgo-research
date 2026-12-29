@@ -9,7 +9,7 @@ async function openTools(page: Page, nav: 'rail' | 'top') {
     const { pathname } = new URL(request.url())
     if (pathname === '/auth/session-status') {
       return route.fulfill({
-        json: { status: 'success', logged_in: true, authenticated: true, broker: 'zerodha' },
+        json: { status: 'success', logged_in: true, authenticated: true, user: 'test-user', broker: 'zerodha' },
       })
     }
     const page = request.resourceType() === 'document'

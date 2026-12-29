@@ -191,9 +191,9 @@ def _manifest(manifest, calculation, binding, periods, context_id, recipe_versio
     return expected
 
 
-def build(mandate, calculation, development_manifest):
+def build(mandate, calculation, development_manifest, *, indicator_runtime_version=None):
     try:
-        return _build(mandate, calculation, development_manifest)
+        return _build(mandate, calculation, development_manifest, indicator_runtime_version)
     except (
         KeyError,
         TypeError,
@@ -205,7 +205,7 @@ def build(mandate, calculation, development_manifest):
         raise ValueError("Saved method metadata is malformed") from error
 
 
-def _build(mandate, calculation, development_manifest):
+def _build(mandate, calculation, development_manifest, indicator_runtime_version):
     """Describe recorded methods, without changing any saved numerical identity."""
     if mandate is None or calculation is None or development_manifest is None:
         return {
@@ -249,7 +249,7 @@ def _build(mandate, calculation, development_manifest):
             "status": "unavailable",
             "reason": "Method coverage is available only for the pinned expanding-refit recipe.",
         }
-    registry = catalog(recipe_version)
+    registry = catalog(recipe_version, indicator_runtime_version=indicator_runtime_version)
     hypotheses = pinned_hypotheses(recipe_version)
     materialize_markers = markers
     if recipe_version in (

@@ -253,13 +253,13 @@ describe('research library navigation and lost-work boundaries', () => {
     expect(researchLibrary.run).not.toHaveBeenCalled()
   })
 
-  it('returns keyboard focus to New research after Escape without creating or running work', async () => {
+  it('returns keyboard focus to New CSV backtest after Escape without creating or running work', async () => {
     const user = userEvent.setup()
     show()
-    const opener = await screen.findByRole('button', { name: 'New research' })
+    const opener = await screen.findByRole('button', { name: 'New CSV backtest' })
     opener.focus()
     await user.keyboard('{Enter}')
-    expect(screen.getByRole('dialog', { name: 'New research' })).toBeVisible()
+    expect(screen.getByRole('dialog', { name: 'New CSV backtest' })).toBeVisible()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(opener).toHaveFocus()
@@ -272,8 +272,8 @@ describe('research library navigation and lost-work boundaries', () => {
     const user = userEvent.setup()
     vi.mocked(portfolioResearch.upload).mockResolvedValue(importedSignals())
     show()
-    await user.click(await screen.findByRole('button', { name: 'New research' }))
-    const dialog = within(screen.getByRole('dialog', { name: 'New research' }))
+    await user.click(await screen.findByRole('button', { name: 'New CSV backtest' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'New CSV backtest' }))
     await user.upload(
       dialog.getByLabelText('Signal CSV'),
       new File(['date,symbol\n2026-01-22,HINDZINC'], 'Momentum.csv', { type: 'text/csv' })
@@ -316,7 +316,7 @@ describe('research library navigation and lost-work boundaries', () => {
       .mockResolvedValueOnce(importedSignals())
       .mockRejectedValueOnce(new Error('CSV has no usable signals'))
     show()
-    await user.click(await screen.findByRole('button', { name: 'New research' }))
+    await user.click(await screen.findByRole('button', { name: 'New CSV backtest' }))
     await user.upload(
       screen.getByLabelText('Signal CSV'),
       new File(['valid'], 'Momentum.csv', { type: 'text/csv' })
@@ -337,7 +337,7 @@ describe('research library navigation and lost-work boundaries', () => {
     vi.mocked(portfolioResearch.upload).mockReturnValue(pending.promise)
     const user = userEvent.setup()
     const view = show()
-    await user.click(await screen.findByRole('button', { name: 'New research' }))
+    await user.click(await screen.findByRole('button', { name: 'New CSV backtest' }))
     await user.upload(
       screen.getByLabelText('Signal CSV'),
       new File(['data'], 'Momentum.csv', { type: 'text/csv' })
@@ -511,7 +511,7 @@ describe('research library navigation and lost-work boundaries', () => {
     vi.mocked(researchLibrary.get).mockResolvedValue(data)
     show('/scanner-research?experiment=experiment-1')
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Continue research', exact: true })
+      await screen.findByRole('button', { name: 'View saved result', exact: true })
     )
     expect(screen.getByTestId('location')).toHaveTextContent('job=latest-result')
     expect(portfolioResearch.resume).not.toHaveBeenCalled()
@@ -560,7 +560,7 @@ describe('research library navigation and lost-work boundaries', () => {
       .mockResolvedValue({ items: [blank()], next_offset: null })
     show()
     await screen.findByText('Start with your signals')
-    await user.click(screen.getByRole('button', { name: 'New research', exact: true }))
+    await user.click(screen.getByRole('button', { name: 'New CSV backtest', exact: true }))
     await user.type(screen.getByLabelText('Research name'), 'Breakout research')
     await user.click(screen.getByRole('button', { name: 'Continue to setup' }))
     await screen.findByLabelText('Setup title')
@@ -570,7 +570,7 @@ describe('research library navigation and lost-work boundaries', () => {
         portfolio: expect.objectContaining({ name: 'Breakout research' }),
       }),
     })
-    await user.click(screen.getByRole('button', { name: 'Research library', exact: true }))
+    await user.click(screen.getByRole('button', { name: 'Chartink backtests', exact: true }))
     expect(await screen.findByRole('button', { name: /Breakout research/ })).toBeVisible()
     expect(researchLibrary.list).toHaveBeenCalledTimes(2)
   })
@@ -591,8 +591,8 @@ describe('research library navigation and lost-work boundaries', () => {
     expect(await screen.findByLabelText('Setup title')).toHaveValue('Saved in another browser')
     await user.clear(screen.getByLabelText('Setup title'))
     await user.type(screen.getByLabelText('Setup title'), 'New idea')
-    await user.click(screen.getByRole('button', { name: 'Research library', exact: true }))
-    await screen.findByRole('heading', { name: 'Research library' })
+    await user.click(screen.getByRole('button', { name: 'Chartink backtests', exact: true }))
+    await screen.findByRole('heading', { name: 'Chartink backtests' })
     expect(researchLibrary.saveDraft).toHaveBeenCalledWith(
       'experiment-1',
       3,
@@ -606,7 +606,7 @@ describe('research library navigation and lost-work boundaries', () => {
     vi.mocked(researchLibrary.run).mockReturnValue(pending.promise)
     show('/scanner-research?experiment=experiment-1&view=setup')
     await user.click(await screen.findByRole('button', { name: 'Start calculation' }))
-    expect(screen.getByRole('button', { name: 'Research library', exact: true })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Chartink backtests', exact: true })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Setup', exact: true })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Start calculation' })).toBeDisabled()
     const job = { id: 'accepted-job', status: 'queued', kind: 'portfolio_backtest' }

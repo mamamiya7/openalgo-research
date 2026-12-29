@@ -156,6 +156,7 @@ def test_v15_freezes_seed_policy_and_sufficient_bounded_history_budget():
     assert receipt["search"]["search_seeds"] == recipe["search_seeds"]
 
 
+@pytest.mark.historical_sdk
 def test_v14_contract_stays_identical_to_installed_source():
     from test_sensitivity_native import prepared as v14
 

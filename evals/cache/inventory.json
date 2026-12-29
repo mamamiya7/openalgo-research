@@ -1034,6 +1034,18 @@
    "crosses_processes": false
   },
   {
+   "id": "research/connectors/openalgo_runtime.py:_native_load_error",
+   "role": "cache",
+   "owner": "OpenAlgo historical research SDK loader",
+   "holds": "derived",
+   "ttl_s": 60,
+   "maxsize": 1,
+   "lock": "intrinsic",
+   "invalidated_by": [],
+   "crosses_processes": false,
+   "why_no_invalidation": "The key contains the installed SDK binary and entry-point file identities and the current monotonic time slot; changes to either force a fresh offline probe."
+  },
+  {
    "id": "services/agent/channel_approvals.py:_held",
    "role": "state",
    "why": "Approvals waiting for an answer from a chat app."

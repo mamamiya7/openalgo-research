@@ -18,6 +18,7 @@ from database import auth_db, broker_keys_db
 from database.engine_factory import create_db_engine
 from utils import broker_keys, broker_login
 from utils import session as native_session
+from utils.device_auth.freshness import SESSION_KEY
 
 USER = "research-test-trader"
 JSON = {"Accept": "application/json"}
@@ -232,7 +233,7 @@ def test_native_password_and_totp_stamp_only_completed_account_login(app, monkey
         "_clear_pending_totp": lambda: session.pop("pending_totp_user", None),
         "mark_signed_in": native_session.mark_signed_in,
     }
-    for name in ("login", "login_totp"):
+    for name in ("_stamp_password_check", "login", "login_totp"):
         function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name)
         function.decorator_list = []
         exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), "exec"), namespace)
@@ -240,6 +241,7 @@ def test_native_password_and_totp_stamp_only_completed_account_login(app, monkey
         namespace["login"]()
         assert bool(session.get("auth_at")) is not requires_totp
         assert bool(session.get("account_authenticated_at")) is not requires_totp
+        assert bool(session.get(SESSION_KEY)) is not requires_totp
         assert not session.get("logged_in")
         if not requires_totp:
             assert session["account_authenticated_at"] == session["auth_at"]
@@ -250,6 +252,7 @@ def test_native_password_and_totp_stamp_only_completed_account_login(app, monkey
             namespace["login_totp"]()
             assert bool(session.get("auth_at")) is valid_code
             assert bool(session.get("account_authenticated_at")) is valid_code
+            assert bool(session.get(SESSION_KEY)) is valid_code
             assert bool(session.get("user")) is valid_code
             assert not session.get("logged_in")
             if valid_code:

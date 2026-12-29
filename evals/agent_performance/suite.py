@@ -58,9 +58,10 @@ def run(ctx: SuiteContext) -> SuiteResult:
         before = resident_mb()
         long_run = turns(world, counter, clock, memory_turns)
         after = resident_mb()
+    reviewed_approvals = approved_research_tools()
     result.metrics = [
         *metrics.timing(timed),
-        *metrics.sizes(flat, len(clock.tool_sizes)),
+        *metrics.sizes(flat, clock.tool_sizes, reviewed_approvals),
         *metrics.database(flat, len([q for q in counter.slow if q.scope == "turn"])),
         *metrics.memory(before, after),
     ]
@@ -71,12 +72,29 @@ def run(ctx: SuiteContext) -> SuiteResult:
             "memory_turns": [sample.as_dict() for sample in long_run],
             "rss_mb": {"before": round(before, 2), "after": round(after, 2)},
             "largest_tools_bytes": sorted(clock.tool_sizes.items(), key=lambda item: -item[1])[:15],
+            "offered_tools": sorted(clock.tool_sizes),
+            "reviewed_research_approval_tools": sorted(reviewed_approvals),
             "slow_statements": [q.__dict__ for q in counter.slow],
         },
     )
     result.cases = asked_cases(ctx, flat, long_run, evidence)
     result.seconds = round(time.perf_counter() - started, 2)
     return result
+
+
+def approved_research_tools() -> frozenset[str]:
+    """Only count the reviewed historical functions whose real toolkit requires confirmation."""
+    from services.agent.tools import ToolContext
+    from services.agent.tools.options_backtest import OptionsBacktestToolkit
+    from services.agent.tools.research import ResearchToolkit
+
+    context = ToolContext(api_key="eval-approval-inspection", surface="chat")
+    return frozenset(
+        name
+        for toolkit in (ResearchToolkit(context), OptionsBacktestToolkit(context))
+        for name, function in toolkit.functions.items()
+        if name in metrics.RESEARCH_APPROVAL_TOOLS and function.requires_confirmation
+    )
 
 
 def asked_cases(

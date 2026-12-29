@@ -4,6 +4,7 @@
 
 import copy
 import gc
+import hashlib
 import json
 import time
 import tracemalloc
@@ -101,6 +102,61 @@ def test_actual_metadata_builder_through_owned_http_view(app, client, metadata, 
     )
     assert seen == [digest] and envelope == old
     assert set((store.root / "artifacts").iterdir()) == files_before
+
+
+def test_historical_reference_and_recorded_sdk_are_distinct(app, client, metadata):
+    store, envelope, _ = seed(app, metadata)
+    legacy = client.get(path()).json
+    assert legacy["indicator_runtime_version"] is None
+    assert legacy["registry_runtime_basis"] == "legacy_reference"
+    old_registry = legacy["coverage"]["registry"]
+    assert next(
+        row for row in old_registry["methods"] if row["id"] == "rsi"
+    )["implementation"] == "openalgo.ta.rsi@2.0.5"
+
+    # Modern preview.43 checkpoints have no new runtime field; their
+    # original experiment specification already holds the recorded SDK.
+    with store.sessions.begin() as db:
+        job = db.get(ResearchJob, JOB)
+        experiment = db.get(ResearchExperiment, JOB)
+        specification = json.loads(experiment.specification)
+        specification["versions"] = {"indicator_runtime_version": "2.4.1"}
+        envelope["policy_version"] = "test-policy"
+        identity = hashlib.sha256(
+            artifacts.encoded(
+                {
+                    "source_id": job.source_id,
+                    "config": json.loads(job.config),
+                    "kind": experiment.kind,
+                    "specification": specification,
+                    "policy_version": envelope["policy_version"],
+                }
+            )
+        ).hexdigest()
+        experiment.specification = json.dumps(specification)
+        experiment.identity = identity
+        envelope["identity"] = identity
+    publish(store, envelope)
+    modern = client.get(path()).json
+    assert modern["available"] and modern["indicator_runtime_version"] == "2.4.1"
+    assert modern["registry_runtime_basis"] == "recorded"
+    current_registry = modern["coverage"]["registry"]
+    assert current_registry["id"] != old_registry["id"]
+    assert next(
+        row for row in current_registry["methods"] if row["id"] == "rsi"
+    )["implementation"] == "openalgo.ta.rsi@2.4.1"
+    assert current_registry["families"] == old_registry["families"]
+    envelope["state"]["method_registry_indicator_runtime_version"] = "2.4.1"
+    publish(store, envelope)
+    assert client.get(path()).json["coverage"] == modern["coverage"]
+
+    # A specification edit cannot relabel the already-sealed SDK.
+    with store.sessions.begin() as db:
+        experiment = db.get(ResearchExperiment, JOB)
+        specification = json.loads(experiment.specification)
+        specification["versions"]["indicator_runtime_version"] = "2.0.5"
+        experiment.specification = json.dumps(specification)
+    assert not client.get(path()).json["available"]
 
 
 def test_execution_method_metadata_uses_sixty_four_trial_fits_without_price_reads(

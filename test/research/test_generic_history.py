@@ -219,6 +219,8 @@ def native_methods(broker, names):
     cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "BrokerData")
     methods = [n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name in names]
     namespace = {"pd": pd, "logger": logging.getLogger("native-contract"), "timedelta": timedelta}
+    if broker == "rmoney":
+        namespace["current_feed_token"] = lambda: None
     exec(compile(ast.Module(body=methods, type_ignores=[]), str(path), "exec"), namespace)
     return namespace
 
@@ -331,3 +333,11 @@ def test_actual_feed_token_constructors(history, broker):
     Handler = type("Handler", (), {"__init__": ns["__init__"], "get_history": get_history})
     assert invoke(history, Handler, evidence_mode=True)[0]
     assert seen == [("secret", "feed-secret", None)]
+
+
+def test_rmoney_constructor_prefers_context_feed_token():
+    ns = native_methods("rmoney", {"__init__"})
+    ns["current_feed_token"] = lambda: "refreshed-feed"
+    handler = type("Handler", (), {"__init__": ns["__init__"]})("auth", "old-feed")
+    assert handler.auth_token == "auth"
+    assert handler.feed_token == "refreshed-feed"

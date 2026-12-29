@@ -26,10 +26,15 @@ def frontier():
 def test_supplemental_diagnostic_does_not_displace_checked_branches(monkeypatch):
     core = {"experiment_frontier": frontier()}
     core_payload = decision.prepare_evidence(core)
-    monkeypatch.setattr(
-        decision, "MAX_PROMPT_CHARS", len(core_payload) + len(decision._INSTRUCTIONS)
-    )
     with_diagnostic = {**core, "trade_resampling": {"status": "measured", "closed_trades": 35}}
+    assert json.loads(decision.prepare_evidence(with_diagnostic)) == with_diagnostic
+    # A complete frontier has its own bound. When the supplemental diagnostic
+    # does not fit, retain the checked frontier exactly.
+    monkeypatch.setattr(
+        decision,
+        "MAX_CHECKED_FRONTIER_PROMPT_CHARS",
+        len(core_payload) + len(decision._INSTRUCTIONS),
+    )
     assert decision.prepare_evidence(with_diagnostic) == core_payload
     assert "trade_resampling" in with_diagnostic
 
@@ -130,12 +135,12 @@ def test_large_complete_review_factors_identical_facts_without_losing_any_branch
     }
     evidence = {"branches": [{"job_id": str(i), "scorecard": deepcopy(card)} for i in range(20)]}
     encoded = json.loads(decision.prepare_evidence(evidence))
-    assert encoded["representation"] == "shared-evidence-v1"
+    assert encoded["representation"] == "shared-evidence-v2"
 
     def expand(value):
         if isinstance(value, dict):
-            if set(value) == {"shared_evidence_ref"}:
-                return expand(encoded["shared_evidence"][value["shared_evidence_ref"]])
+            if set(value) == {"$ref"}:
+                return expand(encoded["shared_evidence"][value["$ref"]])
             return {key: expand(child) for key, child in value.items()}
         return [expand(child) for child in value] if isinstance(value, list) else value
 
@@ -143,8 +148,9 @@ def test_large_complete_review_factors_identical_facts_without_losing_any_branch
     assert len(encoded["evidence"]["branches"]) == 20
 
 
-def test_existing_reference_shaped_data_is_never_reinterpreted():
-    evidence = {"shared_evidence_ref": "user data", "facts": "x" * decision.MAX_PROMPT_CHARS}
+@pytest.mark.parametrize("reference_key", ["shared_evidence_ref", "$ref"])
+def test_existing_reference_shaped_data_is_never_reinterpreted(reference_key):
+    evidence = {reference_key: "user data", "facts": "x" * decision.MAX_PROMPT_CHARS}
     with pytest.raises(decision.DecisionEvidenceTooLarge):
         decision.prepare_evidence(evidence)
 
@@ -152,10 +158,10 @@ def test_existing_reference_shaped_data_is_never_reinterpreted():
 def test_repeated_identifiers_are_compacted_losslessly_with_the_same_prompt_limit():
     evidence = {"identifiers": ["a" * 64] * 1000}
     encoded = json.loads(decision.prepare_evidence(evidence))
-    assert encoded["representation"] == "shared-evidence-v1"
+    assert encoded["representation"] == "shared-evidence-v2"
     expanded = [
-        encoded["shared_evidence"][row["shared_evidence_ref"]]
-        for row in encoded["evidence"]["identifiers"]
+        encoded["shared_evidence"][row["$ref"]] for row in encoded["evidence"]["identifiers"]
     ]
     assert expanded == evidence["identifiers"]
     assert decision.MAX_PROMPT_CHARS == 64000
+    assert decision.MAX_CHECKED_FRONTIER_PROMPT_CHARS == 128000

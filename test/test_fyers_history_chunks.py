@@ -26,7 +26,7 @@ def fyers(monkeypatch, module_sleep):
     monkeypatch.setattr(fyers_data, "get_br_symbol", lambda symbol, exchange: "NSE:SBIN-EQ")
     module_sleep(fyers_data, sleeps.append)
 
-    def run(replies, start="2026-11-07", end="2026-11-08"):
+    def run(replies, start="2026-11-07", end="2026-11-08", interval="5m"):
         queue = list(replies)
 
         def fake_response(endpoint, auth, *args, **kwargs):
@@ -34,7 +34,7 @@ def fyers(monkeypatch, module_sleep):
             return queue.pop(0)
 
         monkeypatch.setattr(fyers_data, "get_api_response", fake_response)
-        return fyers_data.BrokerData("token").get_history("SBIN", "NSE", "5m", start, end)
+        return fyers_data.BrokerData("token").get_history("SBIN", "NSE", interval, start, end)
 
     return run, calls, sleeps
 
@@ -107,3 +107,18 @@ def test_ten_years_of_daily_data_takes_ten_requests(monkeypatch):
     assert len(calls) == 10
     assert "range_from=2016-12-24&range_to=2017-12-24&" in calls[0]
     assert "range_from=2017-12-25&" in calls[1]
+
+
+def test_daily_cash_history_preserves_observed_volume(fyers):
+    run, _, _ = fyers
+    candles = [[1, 10, 12, 9, 11, 135], [2, 11, 13, 10, 12, 246, 900]]
+    df = run([{"s": "ok", "candles": candles}], interval="D")
+    assert df.columns.tolist() == ["timestamp", "open", "high", "low", "close", "volume"]
+    assert df["volume"].tolist() == [135, 246]
+
+
+def test_malformed_native_row_cannot_be_mistaken_for_volume(fyers):
+    run, _, _ = fyers
+    candles = [[1, 10, 12, 9, 11, 135], [2, 11, 13, 10, 12]]
+    with pytest.raises(Exception, match="malformed candle"):
+        run([{"s": "ok", "candles": candles}])

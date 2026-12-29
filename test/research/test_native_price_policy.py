@@ -35,8 +35,7 @@ def source():
         "required_dates": {"AAA": sessions[1:]},
         "bars": {
             "AAA": {
-                day: {"open": 100, "high": 105, "low": 95, "close": 102}
-                for day in sessions[1:]
+                day: {"open": 100, "high": 105, "low": 95, "close": 102} for day in sessions[1:]
             }
         },
         "provenance": {
@@ -190,7 +189,9 @@ def test_native_special_session_builds_minutes_without_public_muhurat_gate():
 
 def test_native_calendar_does_not_mix_public_special_hours():
     signals = [{"date": "2025-10-20", "symbol": "AAA"}]
-    snapshot = native_calendar_snapshot(signals, today=date(2025, 10, 22), window_reader=native_window)
+    snapshot = native_calendar_snapshot(
+        signals, today=date(2025, 10, 22), window_reader=native_window
+    )
     plan = build_plan(signals, {"config": {"trade_horizon": "intraday"}}, snapshot)
     assert plan["session_hours"]["2025-10-21"] == {"open": "09:15", "close": "15:30"}
 
@@ -212,6 +213,7 @@ def test_calendar_rejects_inconsistent_native_session_timestamp():
 @pytest.mark.parametrize("failure", [None, "schema", "window"])
 def test_native_database_reader_releases_session_on_every_exit(monkeypatch, failure):
     monkeypatch.setattr("database.research_calendar.repair_nse_calendar", lambda **_: [])
+
     class Session:
         removed = 0
         reads = 0
@@ -253,9 +255,7 @@ def test_native_database_reader_releases_session_on_every_exit(monkeypatch, fail
                 [{"date": "2026-01-05", "symbol": "AAA"}], today=date(2026, 1, 9)
             )
     else:
-        native_calendar_snapshot(
-            [{"date": "2026-01-05", "symbol": "AAA"}], today=date(2026, 1, 9)
-        )
+        native_calendar_snapshot([{"date": "2026-01-05", "symbol": "AAA"}], today=date(2026, 1, 9))
     assert db.removed == 1
     assert db.reads == (1 if failure == "schema" else 3)
 
@@ -263,7 +263,7 @@ def test_native_database_reader_releases_session_on_every_exit(monkeypatch, fail
 def test_real_native_calendar_models_are_read_in_place_with_closed_sessions(tmp_path):
     # A separate process prevents this genuine native module import from sharing
     # the web integration harness's intentionally stubbed operational databases.
-    script = r'''
+    script = r"""
 from datetime import date, datetime
 from sqlalchemy import event
 from database import market_calendar_db as calendar
@@ -299,10 +299,11 @@ for _ in range(10):
     assert snapshot["session_hours"]["2026-01-07"] == {"open": "10:00", "close": "15:00"}
     assert snapshot["session_hours"]["2026-01-10"] == {"open": "18:00", "close": "19:15"}
     assert not calendar.db_session.registry.has()
-assert counts["out"] == counts["in"] == 20, counts
+# The upstream market-window cache reuses one lookup after its first read.
+assert counts["out"] == counts["in"] == 11, counts
 calendar.engine.dispose()
 print("native calendar and connection lifetimes verified")
-'''
+"""
     env = {**os.environ, "DATABASE_URL": "sqlite:///" + (tmp_path / "calendar.db").as_posix()}
     completed = subprocess.run(
         [sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=30
