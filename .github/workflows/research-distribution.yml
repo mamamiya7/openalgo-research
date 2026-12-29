@@ -141,7 +141,7 @@ jobs:
 
       - name: Retain complete research test timings
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: research-timings-${{ matrix.os }}-${{ matrix.slice_index }}
           path: .agent-native/ci-results/research.xml
@@ -263,7 +263,7 @@ jobs:
           python -m unittest discover -s . -p test_package.py
           python package.py
       - name: Retain the installable source distribution and checksums
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: openalgo-research-preview
           path: |
@@ -315,7 +315,7 @@ jobs:
           python tools/research_install_smoke.py --archive $archive.FullName --directory $directory
       - name: Retain the redacted installation receipt
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: fresh-install-${{ matrix.os }}
           path: |
@@ -487,7 +487,7 @@ jobs:
           test/test_upstox_holdings_mapping.py test/test_upstox_tick_size.py -q
       - name: Retain scoped source and partition receipt
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: windows-runtime-recheck-${{ inputs.slice_index }}
           path: .agent-native/runtime-recheck/qualification.json
@@ -546,7 +546,7 @@ jobs:
         run: *nautilus_bridge
       - name: Retain focused source and inventory receipt
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: runtime-followup-${{ matrix.os }}
           path: .agent-native/runtime-recheck/qualification.json
