@@ -1,5 +1,5 @@
 import { parseWorkspacePayload, type WorkspacePane } from 'openalgo-charts/workspace'
-import { savedInstrument } from './drawingScope'
+import { drawingsKey, savedInstrument } from './drawingScope'
 import { readStoredIndicators } from './indicatorTemplates'
 
 /** Validate before constructing a terminal or touching its preference namespace. */
@@ -34,6 +34,14 @@ export function createWorkspacePanePreferences(
   namespace: string
 ): WorkspacePanePreferences {
   const pane = parseTerminalWorkspacePane(input)
+  const { instrumentDrawingsV1, fyersUnavailableV1, ...settings } = pane.settings
+  if (fyersUnavailableV1 !== undefined && (
+    typeof fyersUnavailableV1 !== 'string' ||
+    fyersUnavailableV1 !== pane.exchange + ':' + pane.symbol ||
+    !/^[A-Z0-9_]+:[A-Z0-9_.& -]+$/.test(fyersUnavailableV1) ||
+    instrumentDrawingsV1 === undefined || pane.comparisons.length ||
+    pane.chart.indicators?.length || pane.chart.alerts?.alerts?.length
+  )) throw new Error('Invalid unavailable FYERS pane')
   const grid = pane.chart.grid
   const values = new Map(
     Object.entries({
@@ -45,13 +53,41 @@ export function createWorkspacePanePreferences(
       magnet: pane.magnet === 'off' ? '0' : '1',
       'magnet-mode': pane.magnet,
       stay: pane.stay ? '1' : '0',
-      chartsettings: JSON.stringify(pane.settings),
+      chartsettings: JSON.stringify(settings),
       indicators: JSON.stringify({ version: 2, indicators: pane.chart.indicators ?? [] }),
       draw: JSON.stringify(pane.chart.drawings ?? { version: 2, drawings: [] }),
       alerts: JSON.stringify(pane.chart.alerts ?? { version: 1, alerts: [] }),
       comparisons: JSON.stringify({ mode: pane.comparisonMode, items: pane.comparisons }),
     }).map(([key, value]) => [`${namespace}-${key}`, value])
   )
+  // Workspace v1 has one displayed symbol. Keep inactive documents in an opt-in
+  // scalar field on disk only, separate from chart settings and device captures.
+  if (instrumentDrawingsV1 !== undefined) {
+    if (typeof instrumentDrawingsV1 !== 'string') throw new Error('Invalid drawing collection')
+    const entries: unknown = JSON.parse(instrumentDrawingsV1)
+    if (!Array.isArray(entries) || entries.length > 12500)
+      throw new Error('Invalid drawing collection')
+    for (const entry of entries) {
+      if (!Array.isArray(entry) || entry.length !== 2) throw new Error('Invalid drawing entry')
+      const [instrument, document] = entry
+      if (typeof instrument !== 'string' || instrument.length > 512)
+        throw new Error('Invalid drawing instrument')
+      const [exchange, symbol, extra] = instrument.split(':').map(decodeURIComponent)
+      const key = drawingsKey({ exchange, symbol })
+      if (!exchange || !symbol || extra !== undefined || key !== 'draw:' + instrument ||
+          key === drawingsKey(pane) || values.has(namespace + '-' + key))
+        throw new Error('Ambiguous drawing instrument')
+      if (document?.version !== 2 || !Array.isArray(document.drawings))
+        throw new Error('Invalid instrument drawings')
+      const checked = parseTerminalWorkspacePane({
+        ...pane, exchange, symbol, settings: {}, chart: { version: 1, drawings: document },
+      }).chart.drawings
+      if (!checked || typeof checked !== 'object' || !('drawings' in checked) ||
+          !Array.isArray(checked.drawings) || checked.drawings.length !== document.drawings.length)
+        throw new Error('Incomplete instrument drawings')
+      values.set(namespace + '-' + key, JSON.stringify(checked))
+    }
+  }
   return {
     getItem: (key) => values.get(key) ?? null,
     setItem: (key, value) => {

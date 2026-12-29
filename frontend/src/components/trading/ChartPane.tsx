@@ -1782,6 +1782,18 @@ export function ChartPane({
         {/* The armed drawing tool's glyph follows the pointer: the terminal
             sets --tool-cursor while a tool is armed and clears it after. */}
         <div ref={chartRef} className="absolute inset-0 [cursor:var(--tool-cursor,auto)]" />
+        {ready && !sym && initialWorkspacePane?.settings.instrumentDrawingsV1 !== undefined && (
+          <div className="pointer-events-none absolute inset-0 grid place-content-center p-4 text-center text-sm">
+            <strong>
+              {initialWorkspacePane.exchange}:{initialWorkspacePane.symbol} · {initialWorkspacePane.interval}
+            </strong>
+            <span className="text-muted-foreground">
+              {initialWorkspacePane.settings.fyersUnavailableV1
+                ? 'Contract unavailable.'
+                : 'History unavailable. Reopen to retry.'} Drawings saved.
+            </span>
+          </div>
+        )}
 
         {/* Nothing on this pane takes input until it has been built. */}
         {!ready && <div className="absolute inset-0" aria-hidden="true" />}

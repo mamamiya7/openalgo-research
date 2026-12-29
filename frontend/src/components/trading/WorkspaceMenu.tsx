@@ -142,6 +142,8 @@ export function WorkspaceMenu({
         </DialogTrigger>
       </Tip>
       <DialogContent
+        data-instrument-drawings="1"
+        data-unavailable-panes="1"
         data-workspace-control
         className="max-h-[90dvh] gap-0 overflow-y-auto p-0 sm:max-w-xl"
         style={{ maxWidth: 'min(36rem, calc(100vw - 2rem))' }}

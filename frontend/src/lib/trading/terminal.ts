@@ -8,7 +8,7 @@
  * chart, the 60fps tick path, and the WebSocket lifecycle stay off React's
  * render path, and unmount is a single `destroy()`.
  *
- * Ported from the standalone /charts page; the trading flow (history → live
+ * Ported from the standalone /trading page; the trading flow (history → live
  * candles → on-chart order lines, right-click to place, drag to modify, ✕ to
  * cancel, real-time order stream, REST fallback) is unchanged.
  */
@@ -1169,6 +1169,7 @@ export class TradingTerminal {
    * they are (see drawingScope.ts). Null until the pane knows its symbol.
    */
   private drawOwner: string | null = null
+  private saveInstrumentDrawings = false
   /** The draw tier's helpers the drawing actions use, once the tier is fetched. */
   private drawTier: DrawTier | null = null
   private drawTool: string | null = null
@@ -1390,6 +1391,7 @@ export class TradingTerminal {
   private chartCommandQueue: Promise<void> = Promise.resolve()
   private destroyed = false
   private initialWorkspacePane: WorkspacePane | null = null
+  private unavailablePane: WorkspacePane | null = null
   private preparingWorkspace = false
   private workspaceTransitionLocked = false
   private comparisons: TerminalComparisons | null = null
@@ -1590,7 +1592,11 @@ export class TradingTerminal {
       : null
     if (initial && !CHART_TYPES[initial.chartType])
       throw new Error(`Unsupported workspace chart type: ${initial.chartType}`)
+    this.sk = opts.storageKey || 'oa-trading'
+    this.preferences = initial ? createWorkspacePanePreferences(initial, this.sk) : opts.preferences
     this.initialWorkspacePane = initial
+    if (initial?.settings.fyersUnavailableV1) this.unavailablePane = initial
+    this.saveInstrumentDrawings = initial?.settings.instrumentDrawingsV1 !== undefined
     this.preparingWorkspace = initial !== null
     this.apiKey = opts.apiKey
     this.username = opts.username ?? ''
@@ -1601,8 +1607,6 @@ export class TradingTerminal {
     this.wireLegendActions()
     this.getTheme = opts.getTheme
     this.cb = opts.callbacks
-    this.sk = opts.storageKey || 'oa-trading'
-    this.preferences = initial ? createWorkspacePanePreferences(initial, this.sk) : opts.preferences
     this.interval = this.lsGet('interval') || '5m'
     this.ctype = this.lsGet('ctype') || 'candlestick'
     this.rangeChoice = parseRangeChoice(this.lsGet('range'))
@@ -5220,6 +5224,15 @@ export class TradingTerminal {
    */
   captureWorkspacePane(id: string, options: { drawings?: boolean } = {}): WorkspacePane {
     const withDrawings = options.drawings !== false
+    // An unavailable contract owns no data feed, chart or trading symbol.
+    // Until the user picks a real instrument, keep the imported pane verbatim.
+    if (!this.destroyed && this.unavailablePane && !this.sym && !this.chart) {
+      const pane = this.unavailablePane
+      if (withDrawings) return parseTerminalWorkspacePane({ ...pane, id })
+      return parseTerminalWorkspacePane({
+        ...pane, id, settings: this.chartSettingsSaved, chart: withoutDrawings(pane.chart),
+      })
+    }
     const chart = this.chart
     const symbol = this.sym
     if (this.destroyed || !chart || !symbol) throw new Error('Chart is not available')
@@ -5261,7 +5274,17 @@ export class TradingTerminal {
                 drawings: this.draw?.toJSON() ?? this.drawJson,
               }
             : withoutDrawings(this.comparisons?.captureBaseState() ?? chart.getState()),
-          settings: this.chartSettingsSaved,
+          settings: withDrawings && this.saveInstrumentDrawings
+            ? {
+                ...this.chartSettingsSaved,
+                instrumentDrawingsV1: JSON.stringify(
+                  this.storedDrawingEntries()
+                    .filter(({ instrument }) => 'draw:' + instrument !== drawingsKey(symbol))
+                    .map(({ instrument, text }) => [instrument, JSON.parse(text)])
+                    .filter(([, doc]) => doc.drawings.length > 0)
+                ),
+              }
+            : this.chartSettingsSaved,
           volume: this.volumeOn,
           magnet:
             this.draw?.magnetMode() ?? this.drawMagnetMode ?? (this.drawMagnet ? 'strong' : 'off'),
@@ -7901,6 +7924,23 @@ export class TradingTerminal {
     if (chart && this.chart !== chart) throw new Error('Workspace chart changed during preparation')
   }
 
+  /** Keep an imported drawing document available if the feed has no bars.
+   * Do not turn a failed symbol lookup, cancelled load or normal chart into
+   * an archived contract. Reopening retries this same instrument and interval.
+   */
+  private retainEmptyHistory(pane: WorkspacePane): boolean {
+    if (!this.saveInstrumentDrawings || !this.historyFailed || this.chart || this.destroyed ||
+        this.sym?.symbol !== pane.symbol || this.sym.exchange !== pane.exchange ||
+        this.interval !== pane.interval || this.rawBars.length || pane.comparisons.length ||
+        pane.chart.indicators?.length || pane.chart.alerts?.alerts?.length) return false
+    this.unavailablePane = pane
+    this.sym = null
+    this.lastPick = null
+    this.initialWorkspacePane = null
+    this.preparingWorkspace = false
+    return true
+  }
+
   private async restoreInitialWorkspace(pane: WorkspacePane): Promise<void> {
     const chart = this.chart
     if (!chart) throw new Error('Workspace chart is unavailable')
@@ -8051,7 +8091,7 @@ export class TradingTerminal {
     this.availableIntervals = groups.flatMap((group) => group.items)
     const savedSymbol = this.initialWorkspacePane ?? savedInstrument(this.lsGet('symbol'))
     const exchange = savedSymbol?.exchange ?? 'NSE'
-    await prepareSessionHours(this.apiKey, { symbol: '', exchange, interval: 'D' })
+    if (!this.unavailablePane) await prepareSessionHours(this.apiKey, { symbol: '', exchange, interval: 'D' })
     if (this.destroyed) return
     this.timeframes = createTradingTimeframes(this.cachedBars, {
       providerId: 'openalgo',
@@ -8094,7 +8134,7 @@ export class TradingTerminal {
         chartTypes: new Set(Object.keys(CHART_TYPES)),
         intervals: new Set([
           ...this.availableIntervals,
-          ...(this.supportsInterval(pane.interval, pane.exchange) ? [pane.interval] : []),
+          ...(this.unavailablePane || this.supportsInterval(pane.interval, pane.exchange) ? [pane.interval] : []),
         ]),
         indicators: new Set(registeredIndicators().map((study) => study.id)),
       })
@@ -8176,6 +8216,12 @@ export class TradingTerminal {
 
     if (this.initialWorkspacePane) {
       const pane = this.initialWorkspacePane
+      if (this.unavailablePane) {
+        this.assertWorkspacePreparation()
+        this.initialWorkspacePane = null
+        this.preparingWorkspace = false
+        return
+      }
       const rows = isChartExpression(pane.symbol)
         ? [{ symbol: pane.symbol, exchange: pane.exchange, expression: true }]
         : await this.search(pane.symbol, pane.exchange)
@@ -8186,6 +8232,7 @@ export class TradingTerminal {
       if (!row) throw new Error(`Workspace symbol is unavailable: ${pane.exchange}:${pane.symbol}`)
       const loaded = await this.loadSymbol(row, { silent: true, strict: true })
       this.assertWorkspacePreparation()
+      if (!loaded && this.retainEmptyHistory(pane)) return
       if (!loaded)
         throw new Error(
           `Workspace history is unavailable: ${pane.exchange}:${pane.symbol} ${pane.interval}`

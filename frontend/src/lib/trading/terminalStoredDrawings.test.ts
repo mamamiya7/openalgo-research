@@ -201,6 +201,66 @@ describe('a capture for the chart setup leaves the drawings out', () => {
     return { toJSON, drawings }
   }
 
+  it('keeps an unavailable contract without selecting an instrument or losing its drawings', () => {
+    const pane: WorkspacePane = {
+      id: 'p0', symbol: 'EXAMPLE24MARFUT', exchange: 'NSE', interval: '5m', chartType: 'candlestick',
+      chart: { version: 1, drawings: JSON.parse(DOC(1500)) },
+      settings: { fyersUnavailableV1: 'NSE:EXAMPLE24MARFUT',
+        instrumentDrawingsV1: JSON.stringify([['NSE:BHEL', JSON.parse(DOC(250))]]) },
+      volume: true, magnet: 'off', stay: false, comparisons: [], comparisonMode: 'price',
+    }
+    const { instance } = terminal({ initialWorkspacePane: pane })
+    const saved = instance.captureWorkspacePane('p0')
+    expect(saved).toMatchObject(pane)
+    expect(instance.captureWorkspacePane('p0', { drawings: false }).settings).toEqual({})
+    expect(() => terminal({ initialWorkspacePane: { ...pane, symbol: 'OTHER' } })).toThrow(
+      'Invalid unavailable FYERS pane'
+    )
+    ready(instance)
+    expect(instance.captureWorkspacePane('p0').settings).not.toHaveProperty('fyersUnavailableV1')
+    Object.assign(instance, { chart: null, draw: null })
+  })
+
+  it('retains a mapped pane when history fails only for the exact imported symbol', () => {
+    const pane: WorkspacePane = {
+      id: 'p0', symbol: 'EXAMPLE', exchange: 'BSE_INDEX', interval: '9m', chartType: 'candlestick',
+      chart: { version: 1, drawings: JSON.parse(DOC(250)) },
+      settings: { instrumentDrawingsV1: '[]' }, volume: true, magnet: 'off',
+      stay: false, comparisons: [], comparisonMode: 'price',
+    }
+    const { instance } = terminal({ initialWorkspacePane: pane })
+    Object.assign(instance, { historyFailed: true, sym: { symbol: 'EXAMPLE', exchange: 'BSE_INDEX' } })
+    expect(instance['retainEmptyHistory']({ ...pane, symbol: 'OTHER' })).toBe(false)
+    expect(instance['retainEmptyHistory'](pane)).toBe(true)
+    expect(instance['sym']).toBeNull()
+    expect(instance.dataUnavailable()).toBe(true)
+    expect(instance.captureWorkspacePane('p0')).toMatchObject(pane)
+    expect(instance.captureWorkspacePane('p0').settings).not.toHaveProperty('fyersUnavailableV1')
+  })
+
+  it('restores different symbols in one pane through a native save and reopen', () => {
+    const pane: WorkspacePane = {
+      id: 'p0', symbol: 'INFY', exchange: 'NSE', interval: '5m', chartType: 'candlestick',
+      chart: { version: 1, drawings: JSON.parse(DOC(1500)) },
+      settings: { instrumentDrawingsV1: JSON.stringify([['NSE:BHEL', JSON.parse(DOC(250))]]) },
+      volume: true, magnet: 'off', stay: false, comparisons: [], comparisonMode: 'price',
+    }
+    const { instance } = terminal({ initialWorkspacePane: pane })
+    expect(JSON.parse(instance.storedDrawingEntry('NSE:BHEL')!)).toEqual(JSON.parse(DOC(250)))
+    ready(instance)
+    const saved = instance.captureWorkspacePane('p0')
+    expect(instance.captureWorkspacePane('p0', { drawings: false }).settings).not.toHaveProperty(
+      'instrumentDrawingsV1'
+    )
+    expect(() => terminal({ initialWorkspacePane: {
+      ...saved, settings: { instrumentDrawingsV1: JSON.stringify([['NSE:INFY', JSON.parse(DOC(1))]]) },
+    } })).toThrow('Ambiguous drawing instrument')
+    const next = terminal({ initialWorkspacePane: saved }).instance
+    expect(JSON.parse(next.storedDrawingEntry('NSE:BHEL')!)).toEqual(JSON.parse(DOC(250)))
+    expect(JSON.parse(next.storedDrawingEntry('NSE:INFY')!)).toEqual(saved.chart.drawings)
+    Object.assign(instance, { chart: null, draw: null })
+  })
+
   it('has no chart.drawings and never serialises the drawing controller', () => {
     const { instance } = terminal()
     const { toJSON } = ready(instance)
