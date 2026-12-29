@@ -45,6 +45,10 @@ interface Props {
   onChange(key: string, value: string): void
   /** The sentence under the fields, which differs by where the form is used. */
   note?: string
+  /** Let the script's own number domain govern forms when it declares no step. */
+  allowAnyStep?: boolean
+  /** Show the script defaults directly while preserving an empty edit as the default. */
+  showDefaults?: boolean
 }
 
 /**
@@ -65,7 +69,14 @@ function groupsOf(declarations: readonly InputDeclaration[]): [string, InputDecl
   return [...out]
 }
 
-export function StrategyInputs({ declarations, edited, onChange, note }: Props) {
+export function StrategyInputs({
+  declarations,
+  edited,
+  onChange,
+  note,
+  allowAnyStep = false,
+  showDefaults = false,
+}: Props) {
   const idBase = useId()
   if (declarations.length === 0) return null
 
@@ -87,6 +98,8 @@ export function StrategyInputs({ declarations, edited, onChange, note }: Props) 
                   edited={edited}
                   onChange={onChange}
                   helpId={helpId}
+                  allowAnyStep={allowAnyStep}
+                  showDefault={showDefaults}
                 />
                 {one.tooltip && (
                   <p id={helpId} className={HELP}>
@@ -111,12 +124,16 @@ function InputRow({
   edited,
   onChange,
   helpId,
+  allowAnyStep,
+  showDefault,
 }: {
   one: InputDeclaration
   fallback: ReturnType<typeof defaultValueOf>
   edited: Readonly<Record<string, string>>
   onChange(key: string, value: string): void
   helpId: string | undefined
+  allowAnyStep: boolean
+  showDefault: boolean
 }) {
   return (
     <label className="flex items-center gap-2">
@@ -156,10 +173,10 @@ function InputRow({
           type={one.kind === 'number' ? 'number' : 'text'}
           className={cn(CONTROL, 'shrink-0 text-right')}
           placeholder={fallback === null ? '' : String(fallback)}
-          value={edited[one.key] ?? ''}
+          value={edited[one.key] ?? (showDefault ? String(fallback ?? '') : '')}
           min={one.min ?? undefined}
           max={one.max ?? undefined}
-          step={one.step ?? undefined}
+          step={one.step ?? (allowAnyStep && one.kind === 'number' ? 'any' : undefined)}
           onChange={(e) => onChange(one.key, e.target.value)}
           aria-describedby={helpId}
         />

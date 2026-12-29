@@ -16,6 +16,8 @@ OpenScript or flow                                                     the level
 save)
 a routine's code or       a card                a card                 a card
 its delete
+a historical research     a card                a card                 a card
+grant
 connector                 Allow runs, Ask       as Ask                 as Ask
                           first asks, Blocked
                           is never offered; a
@@ -130,6 +132,8 @@ class ToolClass(StrEnum):
     WRITE = "write"
     #: A routine's code or its delete: a card at every level.
     ROUTINE = "routine"
+    #: A bounded historical Research grant requires explicit approval.
+    RESEARCH_GRANT = "research_grant"
     CONNECTOR = "connector"
     COMMAND = "command"
     ORDER = "order"
@@ -252,7 +256,7 @@ def decide(
         return Verdict.ORDER_RULES
     if tool_class in (ToolClass.READ, ToolClass.OWN):
         return Verdict.RUN
-    if tool_class is ToolClass.ROUTINE:
+    if tool_class in (ToolClass.ROUTINE, ToolClass.RESEARCH_GRANT):
         return Verdict.ASK
     if tool_class is ToolClass.CONNECTOR:
         if connector_state == permissions.BLOCK:
@@ -285,6 +289,8 @@ def class_of(tool: str) -> ToolClass:
         return ToolClass.ORDER
     if tool in APPROVAL_VIEWS:
         return ToolClass.ROUTINE
+    if tool in {"research_run_automatic", "research_open_supervisor"}:
+        return ToolClass.RESEARCH_GRANT
     if tool == COMMAND_TOOL:
         return ToolClass.COMMAND
     if tool == MCP_ACTION_TOOL:

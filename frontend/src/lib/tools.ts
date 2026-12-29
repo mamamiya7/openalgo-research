@@ -15,6 +15,16 @@ export interface Tool {
 
 export const tools: Tool[] = [
   {
+    title: 'Backtest & Optimize',
+    description: 'Chartink CSV backtests, Python strategy research and visual patterns',
+    href: '/scanner-research',
+  },
+  {
+    title: 'Options Backtester',
+    description: 'Backtest NIFTY weekly calls and puts in OpenScript and review saved trades and costs',
+    href: '/tools/options-backtester',
+  },
+  {
     title: 'Strategy Builder',
     description:
       'Build multi-leg option strategies with live Greeks, payoff diagram and what-if simulators',

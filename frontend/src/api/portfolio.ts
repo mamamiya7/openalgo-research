@@ -334,6 +334,7 @@ export interface PortfolioAttribution {
 }
 
 export interface BacktestResponse {
+  archiveId?: string
   status: 'success' | 'error'
   message?: string
   meta: {
@@ -411,8 +412,9 @@ export interface BacktestResponse {
 export async function runPortfolioBacktest(
   req: BacktestRequest
 ): Promise<BacktestResponse> {
-  const { data } = await apiClient.post<BacktestResponse>('/portfolio/backtest', req)
-  return data
+  const { data, headers } = await apiClient.post<BacktestResponse>('/portfolio/backtest', req)
+  const id = headers?.['x-research-archive']
+  return typeof id === 'string' ? { ...data, archiveId: id } : data
 }
 
 export interface Benchmark {

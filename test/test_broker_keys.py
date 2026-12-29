@@ -1632,6 +1632,8 @@ def _run_startup_check(tmp_path, redirect_url):
         lines.append(line)
     (root / ".env").write_text("\n".join(lines) + "\n", encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("BROKER_", "REDIRECT_"))}
+    # Permit the isolated fixture file, never the development installation's .env.
+    env.pop("PYTHON_DOTENV_DISABLED", None)
     return subprocess.run(
         [
             sys.executable,
@@ -1669,6 +1671,9 @@ def _bare_install(tmp_path):
 
 def _start(root):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("BROKER_", "REDIRECT_"))}
+    # This child intentionally reads only its temporary installation's .env.
+    # The parent suite disables ambient dotenv loading for private-data safety.
+    env.pop("PYTHON_DOTENV_DISABLED", None)
     for key in ("APP_KEY", "API_KEY_PEPPER", "FERNET_SALT", "DATABASE_URL"):
         env.pop(key, None)
     return subprocess.run(

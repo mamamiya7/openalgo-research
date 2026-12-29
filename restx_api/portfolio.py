@@ -9,7 +9,7 @@ same portfolio.
 
 import os
 
-from flask import jsonify, make_response, request
+from flask import current_app, jsonify, make_response, request
 from flask_restx import Namespace, Resource
 from marshmallow import Schema, ValidationError, fields, validate
 
@@ -148,7 +148,8 @@ class PortfolioBacktest(Resource):
         # the same as "no authentication needed", and skipping the check here
         # would have left local history readable by anyone who could reach the
         # endpoint.
-        if verify_api_key(api_key) is None:
+        owner = verify_api_key(api_key)
+        if owner is None:
             return make_response(
                 jsonify({"status": "error", "message": "Invalid openalgo apikey"}), 403
             )
@@ -171,6 +172,12 @@ class PortfolioBacktest(Resource):
                     403,
                 )
 
+        store = current_app.extensions.get("research_store")
+        prior = None
+        if store is not None:
+            from services.research_archive import prior_work
+
+            prior = prior_work(store, owner, " ".join(h["symbol"] for h in data["holdings"]))
         try:
             success, payload, status = run_portfolio_backtest(
                 holdings=data["holdings"],
@@ -197,11 +204,20 @@ class PortfolioBacktest(Resource):
             )
         except Exception:  # noqa: BLE001
             logger.exception("portfolio backtest endpoint failed")
-            return make_response(
-                jsonify({"status": "error", "message": "Backtest failed."}), 500
-            )
+            success, payload, status = False, {"status": "error", "message": "Backtest failed."}, 500
 
-        return make_response(jsonify(payload), status)
+        response = make_response(jsonify(payload), status)
+        if store is not None:
+            try:
+                from services.research_archive_portfolio import retain
+
+                archive_id = retain(store, owner, data, payload, success=success, prior=prior)
+                response.headers["X-Research-Archive"] = archive_id
+            except Exception:
+                # A storage interruption must not discard a completed calculation.
+                logger.warning("Portfolio result could not be saved to the research archive")
+                response.headers["X-Research-Archive"] = "unsaved"
+        return response
 
 
 @api.route("/tearsheet", strict_slashes=False)

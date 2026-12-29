@@ -60,6 +60,7 @@ from flask import (
     Response,
     copy_current_request_context,
     current_app,
+    has_app_context,
     has_request_context,
     jsonify,
     redirect,
@@ -7465,6 +7466,11 @@ def _build_context(
     """
     chart_context = body.get("chart_context")
     extras: dict = {"user_message": operator_message} if operator_message else {}
+    # Borrow the application-owned store. Never serialize this resource into
+    # model/session state or create another engine on the agent thread.
+    store = current_app.extensions.get("research_store") if has_app_context() else None
+    if store is not None:
+        extras["research_store"] = store
     history = _operator_history(conversation_id)
     if history:
         extras["operator_history"] = history

@@ -1185,7 +1185,11 @@ def _get_daily_aggregated_ohlcv(
 
         # Use continuous civil-day and absolute-month anchors. Restarting a
         # multiple at January splits one candle across two calendar years.
-        instant = f"to_timestamp(timestamp + {ist_offset})"
+        # The shifted epoch represents the IST civil clock, not an instant to
+        # truncate in the connection's timezone. DuckDB's to_timestamp returns
+        # TIMESTAMPTZ; strip its zone in UTC so chart date labels stay identical
+        # on hosts configured for IST, UTC or another timezone.
+        instant = f"timezone('UTC', to_timestamp(timestamp + {ist_offset}))"
         if interval_type in ("daily", "weekly"):
             days = interval_value * (7 if interval_type == "weekly" else 1)
             anchor = 4 if interval_type == "weekly" else 0  # Monday 1970-01-05

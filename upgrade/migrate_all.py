@@ -56,6 +56,7 @@ PROJECT_ROOT = os.path.dirname(UPGRADE_DIR)
 #   cd upgrade && uv run migrate_drop_legacy_strategy.py --status
 #   cd upgrade && uv run migrate_drop_legacy_strategy.py
 MIGRATIONS = [
+    ("migrate_scanner_research.py", "Scanner Research Metadata"),
     # Legacy migrations (for users upgrading from older versions)
     ("add_feed_token.py", "Feed Token Support"),
     ("add_user_id.py", "User ID Column"),
@@ -78,6 +79,7 @@ MIGRATIONS = [
     ("migrate_master_contract_stats.py", "Master Contract Smart Download"),
     ("migrate_contract_value.py", "Contract Value Column for Crypto"),
     ("migrate_market_holidays.py", "Market Holiday Calendar, 2026 and 2027"),
+    ("migrate_research_nse_calendar.py", "Research NSE Calendar Coverage"),
     ("migrate_leverage.py", "Leverage Configuration for Crypto"),
     ("migrate_samco_auth.py", "Samco 2FA Authentication"),
     ("migrate_zerodha_new_exchanges.py", "Zerodha NCO/GLOBAL_INDEX & GIFTNIFTY Cleanup"),
@@ -127,6 +129,7 @@ REQUIRED_MIGRATIONS = frozenset(
     {
         "migrate_strategy_module.py",
         "migrate_strategy_universe_tab.py",
+        "migrate_research_nse_calendar.py",
         # Without its table the /alerts page and the settings it saves fail.
         "migrate_alert_channels.py",
         # Without its table every password reset is refused.

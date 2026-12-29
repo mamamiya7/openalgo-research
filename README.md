@@ -1,503 +1,120 @@
-# OpenAlgo - Open Source Algorithmic Trading Platform
+# OpenAlgo Research
 
-<div align="center">
+**Backtest and optimize CSV signal strategies inside OpenAlgo.** One install,
+one account, one broker connection, and the same Historify price archive.
 
-[![PyPI Downloads](https://static.pepy.tech/badge/openalgo)](https://pepy.tech/projects/openalgo)
-[![PyPI Downloads](https://static.pepy.tech/badge/openalgo/month)](https://pepy.tech/projects/openalgo)
-[![X (formerly Twitter) Follow](https://img.shields.io/twitter/follow/openalgoHQ)](https://twitter.com/openalgoHQ)
-[![YouTube: Subscribe](https://img.shields.io/badge/YouTube-Subscribe-FF0000)](https://www.youtube.com/@openalgo)
-[![Discord](https://img.shields.io/discord/1219847221055455263)](https://discord.com/invite/UPh7QPsNhP)
+This is a native distribution fork of [OpenAlgo](https://github.com/marketcalls/openalgo),
+with a React interface and connectors to VectorBT, Optuna, and optional
+NautilusTrader. Research manages the inputs, data preparation and results;
+the connected engines perform the calculations.
 
-</div>
+Inspired by **Chartink scanner signals**: evaluate a scanner's CSV signals as a
+portfolio, with your own stops, targets, trailing rules and holding periods.
+The aim is to connect broker data, backtesting and optimization in one open-source
+workflow. Start directly from a Chartink scanner with the Chrome extension, upload
+a CSV export, or reuse saved signals.
 
-## What is OpenAlgo?
+**Current development source:** preview.44 / OpenAlgo 2.0.4.4 with the reviewed upstream maintenance changes.
 
-OpenAlgo is a free, open source, self-hosted **trading platform**, not just a broker bridge. Built on Python Flask + React 19, it gives traders a full-stack environment to **design, host, and execute strategies** through **39 broker plugins**, including Dhan Sandbox and Delta Exchange for crypto derivatives. Whether you write Python, prefer drag-and-drop, or trade options, OpenAlgo provides a common interface without tying strategy code to one adapter.
+**Published download: `0.1.0-preview.43` · OpenAlgo 2.0.4.1 · Windows and Linux**
 
-OpenAlgo is no longer just "an API layer in front of your broker." Today it combines four trading surfaces in one self-hosted instance, sharing the active broker session, market-data infrastructure, and six operational data stores across the journey from idea to testing and live execution.
+The published preview.43 packages the native options backtester, its tear sheet, and exact saved-result reopening. The integrated development branch uses the newer upstream host.
 
-## Five Ways to Trade with OpenAlgo
+[**Download OpenAlgo Research**](https://github.com/mamamiya7/openalgo-research/releases/download/research-v0.1.0-preview.43/openalgo-research-0.1.0-preview.43.zip)
+· [Install and start](docs/research/RUNTIME.md)
+· [Published release notes](docs/research/releases/0.1.0-preview.43.md)
+· [Architecture](docs/research/SYSTEM_MAP.md)
+· [Released source](https://github.com/mamamiya7/openalgo-research/tree/main)
 
-| Surface | Route | Who it's for |
+## What’s in this branch
+
+- **Recorded automatic decisions.** New runs learn feasibility constraints, challenge higher costs and nearby settings, diagnose capital blockers, and preserve the verdict when saving and reopening. See [preview.30](docs/research/releases/0.1.0-preview.30.md) for scope and qualification.
+
+- **Automatic sizing and capital estimates.** New automatic runs explore sizing within fixed risk limits, reject sparse or concentrated historical improvements, and check estimated starting capital against the selected rules. The full 408-proposal search and saved evidence remain intact. Historical findings do not imply independent validation.
+
+Upload a signal CSV or send a Chartink history, review your capital and trading
+rules, then choose **Backtest** or **Optimize → Automatic research**. The app
+selects the required prices, applicable research methods and validation. Existing
+Historify prices are reused; only missing required coverage comes from your broker.
+Date-only daily strategies stay on daily candles.
+
+- **Start downloads while reviewing Chartink settings.** Opening the native setup starts background price and input preparation. Matching daily fixed and v16 automatic runs reuse checked prepared inputs. No backtest starts until Run.
+- **Faster preparation for large scanners.** Reuse overlapping return windows,
+  exact correlation calculations, checked volume observations and bounded stock
+  features. Fully cached stock records share bounded, durable disk publication;
+  every candle, source, calendar and saved recovery reference remains checked.
+- **Fixed backtests from saved automatic setups.** Both the data preview and
+  saved-library launch retain the matching versioned execution policy and account
+  limits when switching to Backtest. Original strategy rules stay unchanged.
+- **146-stock acceptance under a minute.** The installed Windows app completed
+  the cached-price fixed-backtest journey from opening through saved result in
+  **58.859 seconds**, with identical financial evidence. Large receipt size,
+  hashing and seal checks now use bounded canonical pieces. Save, reload and
+  reopen were verified. Full automatic research still allows 408 proposals/512
+  accounts and requires adequate history; this timing is for the fixed backtest.
+- **Current native OpenAlgo.** Platform 2.0.3.3 with reviewed official updates through
+  17 November, charts 2.7.3, broker configuration and dependency security fixes.
+  Saved research keeps its frozen prices, markers and replay.
+- **Faster cached loading.** Save stock-preparation progress in bounded groups of
+  16 fully cached stocks, while continuing to validate each candle and update
+  visible progress. Broker responses still save individually.
+- **Less work per trial.** Hash and publish one owned checkpoint snapshot, and
+  check cancellation through fresh reads on a scoped connection. Matched short
+  native-worker comparisons took about 24% less new-trial time with identical
+  scientific checkpoints; this is not a new whole-run timing.
+- **Faster recovery.** Reuse content-matched input validation within each job, skip
+  unchanged saved-fit publications and avoid unnecessary replay writes.
+- **Faster cached runs.** Avoid repeated storage-folder scans during calculations,
+  redundant fully cached checkpoints and per-bar pause writes, while retaining
+  cancellation, ownership and strict evidence-publication checks. Fresh Fyers daily/minute
+  acquisition and exact Historify reuse were verified in Chrome.
+- **Faster stock preparation.** Overlap two missing daily warm-up windows through
+  the native rate limiter; reuse existing history and day-local calculations.
+  Required lookbacks, provenance and portfolio checks stay intact.
+- **Visible automatic progress.** See committed development returns, drawdown,
+  trade counts, measured pace and recorded check outcomes while research runs.
+  Interim winners are provisional. Previously used dates can be explicitly run
+  as historical optimisation, clearly labelled as not independently validated.
+- **One automatic research action.** Compare supported stock/market conditions,
+  timing, ATR/percentage exits, trailing rules, sizing and causal portfolio
+  allocation. Capital and risk limits stay fixed; detailed controls are optional.
+- **A conclusion you can inspect.** Compare the original setup with proposed
+  settings, later-window checks, costs and stability. Weak evidence keeps the
+  original. This is a bounded historical search, not a universal optimum.
+- **Market suitability from saved prices.** See performance and sample sizes by
+  recorded market condition, with development and final-period findings separate.
+  This reporting adds no downloads, simulations or optimisation rules.
+- **Reliable automatic runs and recovery.** Fixes interruptions when starting,
+  resuming and recording portfolio-allocation proposals, plus the saved-study
+  analysis handoff. Trial choices have readable names and values.
+- **Reports and native trade charts.** Inspect tear-sheet statistics, Optuna plots,
+  trial settings, entry/exit markers and saved-price bar replay without exporting
+  your work to another research website.
+- **Save, pause and return.** Keep a named exact setup, reopen its evidence,
+  reuse its rules with another capture, or resume compatible saved progress.
+  Earlier studies preserve their original numerical versions.
+
+Automatic v16 supports the admitted VectorBT NSE cash-equity profile, with up to
+408 proposals and 512 account calculations. Broker-volume participation requires
+qualified volume provenance; other brokers can use supported methods without
+that assumption. Optional Nautilus fixed/custom calculations have their own
+supported contract and Linux/WSL runtime.
+
+[Branch notes](docs/research/releases/0.1.0-preview.30.md) ·
+[Patch qualification and limits](docs/research/releases/0.1.0-preview.30.md#qualification) ·
+[Future roadmap](docs/research/DELIVERY_PLAN.md).
+Preview.14 combines completed fit-account/proposal saves and speeds up bounded
+evidence serialisation, alongside the preceding cache and calculation corrections.
+It includes the preview.10 storage-scan and earlier automatic-worker fixes.
+The patch preserves existing calculation versions and search budgets. Broader
+methods and assets are outside this essential one-click batch.
+
+## What do I need to download?
+
+**Download the complete OpenAlgo Research ZIP above, extract it, then run
+`Setup.cmd`. Do not download `Setup.cmd` on its own.** It needs the application
+files beside it. You do not need to clone or install OpenAlgo, VectorBT or Optuna
+from their separate repositories.
+
+| Component | Its job | What you install |
 | --- | --- | --- |
-| **Unified Broker API** | `/api/v1/` | External platforms: TradingView, Amibroker, ChartInk, Excel, Google Sheets, Python, Java, Go, .NET, Node.js, MetaTrader, GoCharting, N8N. One contract across 39 plugins, with optional operations varying by adapter. |
-| **Python Strategy Host** | `/python` | Traders who code: paste any Python script into the in-browser CodeMirror editor, schedule it on IST start/stop times, run multiple strategies in parallel with process isolation, watch real-time logs. No external server, no Docker, no cron. |
-| **Flow: No-Code Strategy Builder** | `/flow` | Traders who don't code: drag-and-drop nodes for market data, indicators, conditions, order execution, and notifications. Webhook triggers for TradingView and external signals built in. JSON import/export for sharing strategies. |
-| **AI Agent** | `/agent` | Traders who would rather ask: a chat that reads your own market data through OpenAlgo's services, draws charts and payoff diagrams, computes indicators, marks up the `/charts` chart from a right-side panel, and can place orders only with your explicit approval on every single one. Bring your own model from any LiteLLM provider, or a ChatGPT Plus or Pro subscription, or run it locally against Ollama. |
-| **Options & Portfolio Suite** | `/tools` | Options traders and investors: twenty built-in analytical tools. Options analytics (Strategy Builder with payoff diagrams & live Greeks, Option Chain, Option Greeks history, OI Tracker, OI Range, Max Pain, Straddle Chart, Straddle PnL simulator, Vol Surface, GEX dashboard, Strike Profile, Gamma Density, IV Smile, OI Profile, futures calendar-spread Arbitrage) plus portfolio and investment tools (Strategy Portfolio, Portfolio Backtester, SIP Backtester, Portfolio Analyzer, Sector Rotation). Live tools stream from your connected broker. |
-
-Order workflows from the REST API, hosted strategies, and Flow can use Analyzer Mode before live execution. Analytics pages, dashboards, PnL tracking, latency monitoring, notifications, and MCP reuse the same application services where their specific capabilities apply.
-
-## Video Tutorial
-
-[![OpenAlgo Explainer](https://img.youtube.com/vi/omI1fUCH2Ng/0.jpg)](https://www.youtube.com/watch?v=omI1fUCH2Ng)
-
-## Quick Links
-
-- **Documentation**: [docs.openalgo.in](https://docs.openalgo.in)
-- **Installation Guide**: [Getting Started](https://docs.openalgo.in/installation-guidelines/getting-started)
-- **Upgrade Guide**: [Upgrade Instructions](https://docs.openalgo.in/installation-guidelines/getting-started/upgrade)
-- **Why OpenAlgo**: [Why Build with OpenAlgo](https://docs.openalgo.in/why-to-build-with-openalgo)
-
-
-## Python Compatibility
-
-**Requires Python 3.12 or newer.**
-
-## Supported Brokers (39 plugins)
-
-<details>
-<summary>View All Supported Brokers</summary>
-
-- 5paisa (Standard + XTS)
-- AliceBlue
-- AngelOne
-- Arrow
-- Compositedge
-- Definedge
-- Delta Exchange
-- Dhan (Live + Sandbox)
-- Firstock
-- Flattrade
-- Fyers
-- Groww
-- HDFC Securities
-- HDFC Sky
-- IBulls
-- IIFL
-- Iiflcapital
-- Indmoney
-- JainamXTS
-- Kotak Neo
-- Motilal Oswal
-- Mstock
-- Nubra
-- Nuvama
-- Paytm Money
-- Pocketful
-- RMoney
-- Rupeezy
-- Sahi
-- Samco
-- Shoonya (Finvasia)
-- Tradejini
-- TradeSmart
-- Upstox
-- Wisdom Capital
-- Zebu
-- Zerodha
-
-</details>
-
-Plugins share OpenAlgo's normalized API shapes. Exchange coverage, authentication, market-data entitlement, GTT support, and other optional capabilities still vary by adapter and broker account.
-
-## Core Features
-
-### Unified REST API Layer (`/api/v1/`)
-A maintained contract with 76 REST method/path pairs under `/api/v1`:
-- **Order Management**: Place, modify, cancel orders, basket orders, smart orders with position sizing
-- **Portfolio**: Get positions, holdings, order book, trade book, funds
-- **Market Data**: Real-time quotes, historical data, market depth (Level 5), symbol search
-- **Advanced**: Option Greeks calculator, margin calculator, synthetic futures, auto-split orders
-
-### Real-Time WebSocket Streaming
-- Unified WebSocket proxy server (port 8765 by default)
-- Common WebSocket implementation using ZMQ for normalized data across brokers
-- Subscribe to LTP, Quote, or Market Depth for any symbol
-- ZeroMQ-based message bus for high-performance data distribution
-- Automatic reconnection and failover handling
-
-### Flow Visual Strategy Builder (`/flow`)
-Build trading strategies visually without writing code:
-- **Node-based editor** powered by xyflow/React Flow
-- **Pre-built nodes**: Market data, indicators, conditions, order execution, notifications
-- **Real-time execution** with live market data
-- **Webhook triggers** for TradingView and external signals
-- **Condition nodes** with `true/false` and `yes/no` edge handles, `{{var}}` interpolation with list indexing
-- **JSON import/export** for sharing strategies between traders
-- **Visual debugging** with execution flow highlighting
-
-### Options, Portfolio & Strategy Analytics Tools (`/tools`)
-A suite of twenty built-in analytical tools for options trading, portfolio research and market analysis. The list is defined once in `frontend/src/lib/tools.ts`, which both the Tools page and the home page read. The pages use the active broker connection; broker market-data entitlements and exchange coverage still apply. Accessible from the **Tools** page in the sidebar:
-
-| Tool | Route | What it does |
-|------|-------|--------------|
-| **Strategy Builder** | `/strategybuilder` | Build multi-leg option strategies with live Greeks, payoff diagrams, what-if simulators, Strategy Chart, Multi Strike OI tabs, and basket order execution |
-| **Strategy Portfolio** | `/strategybuilder/portfolio` | Saved strategies across MyTrades and Simulation watchlists |
-| **Portfolio Backtester** | `/portfolio-backtester` | Backtest a weighted portfolio against an index with real delivery costs, rebalancing rules, crisis periods and a full tearsheet |
-| **SIP Backtester** | `/sip-backtester` | Monthly, weekly or quarterly SIP returns: XIRR, rupee-cost averaging, start-date sensitivity and a lumpsum comparison |
-| **Portfolio Analyzer** | `/portfolio-analyzer` | Grade the holdings you own: concentration, co-movement, drawdown resilience and behaviour in past crises |
-| **Sector Rotation** | `/sector-rotation` | Which NSE sectors, stocks and indices are leading, weakening, lagging or improving against a benchmark, with daily or weekly trails |
-| **Option Chain** | `/optionchain` | Real-time option chain with live Greeks, OI data, and quick order placement |
-| **Option Greeks** | `/ivchart` | Historical IV, Delta, Theta, Vega, and Gamma charts for ATM options |
-| **OI Tracker** | `/oitracker` | Open Interest analysis with CE/PE OI bars, PCR overlay, and ATM strike marker |
-| **OI Range** | `/oirange` | Open Interest by strike for a custom range with ATM-relative quick selectors and optional 1-minute auto-refresh |
-| **Max Pain** | `/maxpain` | Max Pain strike calculation with visual pain distribution across strikes |
-| **Straddle Chart** | `/straddle` | Dynamic ATM Straddle chart with rolling strike, Spot, and Synthetic Futures overlay |
-| **Straddle PnL** | `/straddlepnl` | Simulated intraday ATM straddle P&L with automated N-point adjustments and trade log |
-| **Vol Surface** | `/volsurface` | 3D Implied Volatility surface across strikes and expiries using live option chain data |
-| **GEX Dashboard** | `/gex` | Gamma Exposure analysis with OI Walls, Net GEX per strike, and top gamma strikes |
-| **Strike Profile** | `/strikeprofile` | GEX and DEX heatmap by strike and expiry with per-expiry peaks, gamma flip, call and put walls |
-| **Gamma Density** | `/gammadensity` | Gamma x OI density and convexity zones with intraday and to-expiry views, ATM IV, and 1 and 2 sigma expected-move bands |
-| **IV Smile** | `/ivsmile` | Implied Volatility smile with Call/Put IV curves, ATM IV, and skew analysis |
-| **OI Profile** | `/oiprofile` | Futures candlestick with OI butterfly and daily OI change across strikes |
-| **Arbitrage** | `/arbitrage` | Realtime futures calendar-spread scanner across NFO and MCX, ranked by executable bid/ask spread % with one-click two-leg orders |
-
-Tools use the active broker's REST and WebSocket capabilities. Data availability and supported exchanges vary by plugin and account entitlement.
-
-### API Analyzer Mode
-Complete testing environment with ₹1 Crore sandbox capital:
-- Test strategies with real market data without risking money
-- Pre-deployment testing for strategy validation
-- Supports the core MARKET, LIMIT, SL, and SL-M price types
-- Realistic margin system with leverage
-- Configurable sandbox square-off schedules
-- Separate database for complete isolation
-
-[API Analyzer Documentation](https://docs.openalgo.in/new-features/api-analyzer)
-
-### Action Center
-Order approval workflow for manual control:
-- **Auto Mode**: Immediate order execution (for personal trading)
-- **Semi-Auto Mode**: Manual approval required before broker execution
-- Complete audit trail with IST timestamps
-- Approve individual orders or bulk approve all
-
-[Action Center Documentation](https://docs.openalgo.in/new-features/action-center)
-
-### Python Strategy Host (`/python`)
-Host and run your Python strategies directly inside OpenAlgo, with no separate VM, no cron, no Docker:
-- Built-in code editor powered by **CodeMirror** with Python syntax highlighting and themes
-- Run multiple strategies in parallel with **full process isolation**
-- Automated **IST-based scheduling** with start/stop times and per-day-of-week control
-- Secure environment variable management with Fernet encryption
-- Real-time logs streamed to the browser; state persists across restarts
-- Built-in `Python Strategy Guide` page walks first-time users from an empty editor to a scheduled, running strategy
-
-### ChartInk Integration
-Direct webhook integration for scanner alerts:
-- Supports BUY, SELL, SHORT, COVER actions
-- Intraday with auto square-off and positional strategies
-- Bulk symbol configuration via CSV
-- Real-time strategy monitoring
-
-### AI Agent (`/agent`)
-A built-in LLM agent, on the full page and as a right-side panel on the `/charts` chart:
-- Reads quotes, depth, history, option chains and Greeks through OpenAlgo's own services, never a third-party data feed
-- Draws candles with the charting library, option analytics with Plotly, and marks levels, trendlines and zones onto your chart
-- Computes 128 indicators with the Rust-backed `openalgo.ta`, and generates Python strategies using the OpenAlgo SDK
-- **Every order pauses for your approval**, showing the exact arguments before anything is sent, with the risk limits applied after you approve
-- Any provider LiteLLM supports, a ChatGPT Plus or Pro subscription over OAuth, or a local model through Ollama
-- Keys are encrypted in your own database and never written to a configuration file
-
-### AI-Powered Trading (MCP Server)
-Connect AI assistants for natural language trading:
-- Compatible with Claude Desktop, Cursor, Windsurf, ChatGPT
-- Execute trades using natural language commands
-- Full trading capabilities: orders, positions, market data
-- Local and secure integration with your OpenAlgo instance
-
-### Telegram Bot Integration
-Real-time notifications and command execution:
-- Automatic order and trade alerts delivered to Telegram
-- Get orderbook, positions, holdings, funds on demand
-- Generate intraday and daily charts
-- Interactive button-based menu
-- Receive strategy alerts directly to Telegram
-- Secure API key encryption
-
-### Advanced Monitoring Tools
-**Latency Monitor**: Track order execution performance and round-trip times across brokers
-
-**Traffic Monitor**: API usage analytics, error tracking, and endpoint statistics
-
-**PnL Tracker**: Real-time profit/loss with interactive charts powered by OpenAlgo Charts
-
-[PnL Tracker Documentation](https://docs.openalgo.in/new-features/pnl-tracker)
-
-[Traffic & Latency Monitor Documentation](https://docs.openalgo.in/new-features/traffic-latency-monitor)
-
-### Enterprise-Grade Security
-**Password Security**: Argon2 hashing (Password Hashing Competition winner)
-
-**Token Encryption**: Fernet symmetric encryption with PBKDF2 key derivation
-
-**Two-Factor Authentication**: TOTP support with authenticator apps
-
-**Rate Limiting**: Configurable limits for login, API, orders, webhooks
-
-**Manual IP Ban System**: Monitor and ban suspicious IPs via `/security` dashboard
-
-**Browser Protection**: CSP headers, CORS rules, CSRF protection, secure headers, secure sessions
-
-**SQL Injection Prevention**: SQLAlchemy ORM with parameterized queries
-
-**Privacy First**: Zero data collection policy - your data stays on your server
-
-### Modern React Frontend
-- **React 19** with TypeScript for type-safe, maintainable code
-- **shadcn/ui** components with Tailwind CSS 4.0 for beautiful, accessible UI
-- **TanStack Query** for efficient server state management and caching
-- **Zustand** for lightweight client state management
-- **Real-time updates** via Socket.IO (orders, trades, positions, logs)
-- **CodeMirror** for Python and JSON editing with syntax highlighting and themes
-- **xyflow/React Flow** for visual Flow strategy builder
-- **OpenAlgo Charts** for every chart: the trading terminal, scalping, P&L and market data visualization
-- Live light and Live dark looks with a Magenta, Violet or Ink accent, and a distinct Analyzer look so sandbox orders are never mistaken for live ones
-- Navigation in a side rail or a top bar
-- Mona Sans and Geist Mono shipped with the app
-- Mobile-friendly responsive design
-
-## Supported Platforms
-
-Connect your algo strategies and run from any platform:
-
-- **Amibroker** - Direct integration with AFL scripts
-- **TradingView** - Webhook alerts for Pine Script strategies
-- **GoCharting** - Webhook integration
-- **N8N** - Workflow automation
-- **Python** - Official SDK with 100+ technical indicators
-- **GO** - REST API integration
-- **Node.js** - JavaScript/TypeScript library
-- **ChartInk** - Scanner webhook integration
-- **MetaTrader** - Compatible with MT4/MT5
-- **Excel** - REST API and downloadable Add-in (`/download`)
-- **Google Sheets** - REST API integration
-
-Receive your strategy alerts directly to **Telegram** for all platforms.
-
-## Technology Stack
-
-### Backend
-- **Flask 3** - Python web framework
-- **SQLAlchemy 2.0** - Database ORM
-- **Flask-SocketIO** - Real-time WebSocket communication
-- **ZeroMQ** - High-performance message bus
-- **Argon2-CFFI** - Password hashing
-- **Cryptography** - Fernet encryption for tokens
-- **Agno** - Agentic framework for the `/agent` reasoning loop and tool calling
-- **LiteLLM** - LLM-agnostic provider layer the agent calls every model through
-
-### Frontend
-- **React 19** - UI library
-- **TypeScript** - Type-safe JavaScript
-- **Vite 8** - Fast build tool powered by Rolldown
-- **Tailwind CSS 4** - Utility-first CSS framework
-- **shadcn/ui** - Component library built on Radix UI
-- **TanStack Query** - Server state management
-- **Zustand** - Client state management
-
-### Data Visualization & Editors
-- **OpenAlgo Charts** - Financial charts
-- **CodeMirror** - Code editor for strategies
-- **xyflow/React Flow** - Visual Flow builder
-- **Lucide React** - Icon library
-
-### Testing & Quality
-- **Vitest** - Unit testing
-- **Playwright** - E2E testing
-- **Biome** - Linting and formatting
-- **axe-core** - Accessibility testing
-
-### Databases
-- **SQLite** - 5 databases (main, logs, latency, health, sandbox)
-- **DuckDB** - 1 historical market-data store (Historify)
-
-## Official SDKs
-
-OpenAlgo provides officially supported client libraries for application development and system-level integrations:
-
-| Language / Platform | Repository |
-|---------------------|------------|
-| Python | [openalgo-python-library](https://github.com/marketcalls/openalgo-python-library) |
-| Node.js | [openalgo-node](https://github.com/marketcalls/openalgo-node) |
-| Java | [openalgo-java](https://github.com/marketcalls/openalgo-java) |
-| Rust | [openalgo-rust](https://github.com/marketcalls/openalgo-rust) |
-| .NET / C# | [openalgo.NET](https://github.com/marketcalls/openalgo.NET) |
-| Go | [openalgo-go](https://github.com/marketcalls/openalgo-go) |
-
-## OpenAlgo FOSS Ecosystem
-
-OpenAlgo is part of a larger open-source trading ecosystem:
-
-- **OpenAlgo Core**: This repository (Python Flask + React)
-- **Historify**: Stock market data management platform
-- **Official SDKs**: Python, Node.js, Java, Rust, .NET, Go (see above)
-- **Excel Add-in**: Direct Excel integration
-- **MCP Server**: AI agents integration
-- **Chrome Plugin**: Browser-based tools
-- **Fast Scalper**: High-performance trading (Rust + Tauri)
-- **Web Portal**: Modern UI (NextJS + ShadcnUI)
-- **Documentation**: Comprehensive guides on [Gitbook](https://docs.openalgo.in/mini-foss-universe)
-
-## Installation
-
-### Minimum Requirements
-- **RAM**: 2GB (or 0.5GB + 2GB swap)
-- **Disk**: 1GB
-- **CPU**: 1 vCPU
-- **Python**: 3.12 or newer
-- **Node.js**: 22.24.0+ (22.x), 24.24.0+ (24.x), or 26.15.1+ (for frontend development; see `frontend/package.json`)
-
-### Quick Start with UV
-
-OpenAlgo uses the modern `uv` package manager for faster, more reliable installations:
-
-```bash
-# Clone the repository
-git clone --filter=blob:none https://github.com/marketcalls/openalgo.git
-cd openalgo
-
-# Install UV package manager
-pip install uv
-
-# Run the application using UV
-uv run app.py
-```
-
-On the first start OpenAlgo creates `.env` with new security keys and no broker;
-sign in and add your broker keys in Broker Configuration. To keep the broker in
-`.env` instead, copy `.sample.env` to `.env` and fill in the broker lines first.
-
-The application will be available at `http://127.0.0.1:5000`
-
-For detailed installation instructions, deployment options (Docker, AWS, etc.), and configuration guides, visit [docs.openalgo.in/installation-guidelines/getting-started](https://docs.openalgo.in/installation-guidelines/getting-started)
-
-## API Documentation
-
-Start with the [local documentation map](docs/INDEX.md) and
-[registered API reference](docs/api/README.md). The
-[2026-11-06 documentation audit](docs/audit/2026-11-06-documentation-gap-audit.md)
-records current coverage and known implementation discrepancies.
-
-Complete API reference and examples:
-- **API Documentation**: [docs.openalgo.in/api-documentation/v1](https://docs.openalgo.in/api-documentation/v1)
-- **Symbol Format**: [docs.openalgo.in/symbol-format](https://docs.openalgo.in/symbol-format)
-
-## Key Benefits
-
-- **Guided Installation**: UV and production install scripts with explicit broker configuration
-- **Single API, Multiple Brokers**: Switch brokers without code changes
-- **No Data Collection**: Complete privacy - your data stays on your server
-- **Visual Strategy Builder**: Create strategies with drag-and-drop Flow editor
-- **Host Python Strategies**: Run strategies directly without external servers
-- **Smart Order Execution**: Intelligent routing for complex strategies
-- **Order Splitting**: Automatically split large orders into smaller chunks
-- **Real-Time Analytics**: PnL tracking, latency monitoring, traffic analysis
-- **Strategy Templates**: Rapid prototyping with pre-built templates
-- **Plugin Architecture**: Extensible design for custom integrations
-- **Active Community**: Discord support, virtual meetups, open roadmap
-
-## Documentation
-
-Comprehensive documentation is available at [docs.openalgo.in](https://docs.openalgo.in):
-- API Reference with examples
-- Broker-specific guides
-- Security best practices
-- Deployment tutorials
-- Strategy development guides
-- Troubleshooting and FAQs
-
-## Contributing
-
-We welcome contributions! To contribute:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes using [Conventional Commits](CONTRIBUTING.md#commit-messages), for example:
-   ```bash
-   git commit -m "feat: add amazing feature"
-   ```
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-## Community & Support
-
-- **Discord**: [Join our community](https://www.openalgo.in/discord)
-- **Twitter/X**: [@openalgoHQ](https://twitter.com/openalgoHQ)
-- **YouTube**: [@openalgo](https://www.youtube.com/@openalgo)
-- **GitHub Issues**: [Report bugs or request features](https://github.com/marketcalls/openalgo/issues)
-
-## Openflare Technologies Ecosystem
-
-This project is part of the **Openflare Technologies Ecosystem**, created by **Rajandran R** and developed and maintained by **Openflare Technologies**.
-
-Website: [openflare.in](https://openflare.in)
-
-## License
-
-OpenAlgo is released under the **AGPL V3.0 License**. See [License.md](License.md) for details.
-
-## Credits & Acknowledgments
-
-OpenAlgo is built upon the shoulders of giants. We extend our gratitude to all the open-source projects that make this platform possible.
-
-### Core Framework
-- **[Flask](https://flask.palletsprojects.com)** - BSD License - Python web microframework
-- **[React](https://react.dev)** - MIT License - UI library for building user interfaces
-- **[SQLAlchemy](https://www.sqlalchemy.org)** - MIT License - Python SQL toolkit and ORM
-
-### AI & Agent Frameworks
-The AI Agent at `/agent` is deliberately LLM-agnostic. The agent loop and the provider layer are separate pieces, so moving between model vendors, or to a local model, is a configuration change rather than a code change. Both of these projects are what make that possible.
-
-- **[Agno](https://github.com/agno-agi/agno)** - Apache 2.0 - Agentic framework behind the `/agent` reasoning loop, tool calling, session persistence and image attachments
-- **[LiteLLM](https://litellm.ai)** - MIT License - Unified model layer giving one interface across every supported provider, plus the model catalogue and per-model metadata the agent's provider picker is built from
-
-### UI Components & Styling
-- **[shadcn/ui](https://ui.shadcn.com)** - MIT License - Beautifully designed components built with Radix UI and Tailwind CSS
-- **[Radix UI](https://www.radix-ui.com)** - MIT License - Unstyled, accessible UI components
-- **[Tailwind CSS](https://tailwindcss.com)** - MIT License - Utility-first CSS framework
-- **[Lucide](https://lucide.dev)** - ISC License - Beautiful & consistent icon library
-- **[Mona Sans](https://github.com/github/mona-sans)** - SIL Open Font License 1.1 - The typeface for words
-- **[Geist Mono](https://github.com/vercel/geist-font)** - SIL Open Font License 1.1 - The typeface for figures, symbols and IDs
-
-### Data Visualization
-- **[OpenAlgo Charts](https://github.com/marketcalls/openalgo-charts)** - Apache 2.0 - Financial charting engine behind every chart in the app
-- **[Plotly](https://plotly.com/javascript/)** - MIT License - Interactive charting library for options analytics and visualization
-- **[xyflow/React Flow](https://reactflow.dev)** - MIT License - Highly customizable library for building node-based visual strategy editors
-
-### Code Editors
-- **[CodeMirror](https://codemirror.net)** - MIT License - Versatile code editor for Python and JSON with syntax highlighting
-- **[@uiw/react-codemirror](https://uiwjs.github.io/react-codemirror)** - MIT License - CodeMirror React wrapper with themes
-
-### State Management & Data Fetching
-- **[TanStack Query](https://tanstack.com/query)** - MIT License - Powerful asynchronous state management
-- **[Zustand](https://zustand-demo.pmnd.rs)** - MIT License - Lightweight state management
-- **[Axios](https://axios-http.com)** - MIT License - Promise-based HTTP client
-
-### Real-Time Communication
-- **[Socket.IO](https://socket.io)** - MIT License - Real-time bidirectional event-based communication
-- **[ZeroMQ](https://zeromq.org)** - LGPL License - High-performance asynchronous messaging
-
-### Security
-- **[Argon2-CFFI](https://argon2-cffi.readthedocs.io)** - MIT License - Argon2 password hashing (PHC winner)
-- **[Cryptography](https://cryptography.io)** - BSD/Apache License - Cryptographic recipes and primitives
-
-### Build & Development Tools
-- **[Vite](https://vitejs.dev)** - MIT License - Fast frontend build tool
-- **[TypeScript](https://www.typescriptlang.org)** - Apache 2.0 - JavaScript with syntax for types
-- **[Biome](https://biomejs.dev)** - MIT License - Fast formatter and linter
-- **[Vitest](https://vitest.dev)** - MIT License - Blazing fast unit testing
-- **[Playwright](https://playwright.dev)** - Apache 2.0 - End-to-end testing framework
-
-### Additional Libraries
-- **[React Router](https://reactrouter.com)** - MIT License - Declarative routing for React
-- **[Sonner](https://sonner.emilkowal.ski)** - MIT License - Toast notifications
-- **[cmdk](https://cmdk.paco.me)** - MIT License - Command palette component
-- **[next-themes](https://github.com/pacocoursey/next-themes)** - MIT License - Theme switching
-- **[react-resizable-panels](https://github.com/bvaughn/react-resizable-panels)** - MIT License - Resizable panel layouts
-- **[html2canvas-pro](https://html2canvas.hertzen.com)** - MIT License - Screenshot generation
-
-## Repo Activity
-
-![Alt](https://repobeats.axiom.co/api/embed/0b6b18194a3089cb47ab8ae588caabb14aa9972b.svg "Repobeats analytics image")
-
-## Disclaimer
-
-**This software is for educational purposes only. Do not risk money which you are afraid to lose. USE THE SOFTWARE AT YOUR OWN RISK. THE AUTHORS AND ALL AFFILIATES ASSUME NO RESPONSIBILITY FOR YOUR TRADING RESULTS.**
-
-Always test your strategies in Analyzer Mode before deploying with real money. Past performance does not guarantee future results. Trading involves substantial risk of loss.
-
----
-
-Built with by traders, for traders. Making algorithmic trading accessible to everyone.

@@ -1,0 +1,236 @@
+<!-- openalgo-graphify-local-v1 -->
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>OpenAlgo Research · Graphify</title>
+<style>
+:root{color-scheme:dark;--bg:#0d1116;--pane:#121820;--text:#e4ecf3;--mute:#a2afbe;--line:#2b3540;--mint:#62ddc2}
+*{box-sizing:border-box}body{font:14px/1.5 'Segoe UI',sans-serif;margin:0;color:var(--text);background:var(--bg);height:100dvh;display:flex;flex-direction:column}
+header,nav,.bar{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+header{padding:16px 23px;border-bottom:1px solid var(--line);justify-content:space-between}
+strong{font-size:17px}a{color:var(--mint);text-decoration:none}a:hover{text-decoration:underline}
+small,.meta,#count{font-size:12px;color:var(--mute)}small{display:block}main{display:grid;grid-template-columns:clamp(285px,23%,375px) minmax(0,1fr) minmax(284px,25%);min-height:0;flex:1}
+aside,article{overflow:auto;padding:18px;background:var(--pane);scrollbar-width:thin}
+aside{border-right:1px solid var(--line);display:flex;flex-direction:column;padding:16px 0 0}
+article{border-left:1px solid var(--line);overflow-wrap:anywhere}
+button,input,select{font:inherit;color:inherit;background:var(--bg);border-radius:6px;border:1px solid var(--line);padding:8px 10px}
+button,summary{cursor:pointer}button:hover,button[aria-current=true]{background:#193738;color:var(--mint)}
+button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+input,select{margin:6px 0;width:100%;min-width:0}
+label,summary{font-weight:600;font-size:13px}
+#filters{padding:0 16px}#collections{display:grid;gap:2px;margin:9px -4px 6px}
+#collections button{display:flex;align-items:center;gap:10px;padding:7px 10px;font-size:13px;font-weight:500;color:#cbd6e3;background:none;border:1px solid transparent;text-align:left}
+#collections button:hover{background:#1b2530}
+#collections button[aria-pressed=true]{background:#202d39;color:white;border-color:#384b5c}
+#collections button[aria-pressed=true] small{color:white}
+#collections small{margin-left:auto;font-variant-numeric:tabular-nums}
+#collections svg{color:var(--accent);flex-shrink:0}
+details{margin:6px 0 10px;color:var(--mute)}
+summary{padding:4px 0}summary:hover,details[open] summary,#clear{color:var(--mint)}
+#technical{font-size:13px}#summary{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-weight:600}
+#clear{font-size:12px;padding:0;border:0;background:none}
+#results{overflow-y:auto;min-height:130px;padding:0 12px;scrollbar-width:thin}
+#list button,#links button{display:block;overflow-wrap:anywhere;width:100%;text-align:left;background:transparent;border:none;border-bottom:1px solid var(--line);border-radius:0;padding:11px 7px}
+#list button:hover,#links button:hover,#list button[aria-current=true]{background:#1b3038}
+.dot::before,#group::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:6px;vertical-align:1px}
+.dot{margin-top:4px}#group{color:var(--accent);font-weight:600;font-size:13px}
+section{display:flex;flex-direction:column;overflow:auto}section .bar{padding:16px 18px;justify-content:space-between;gap:8px}
+figure{margin:auto 0;background:radial-gradient(ellipse,#15252f,transparent 70%)}
+#map{width:100%;display:block;max-height:calc(100dvh - 220px)}
+g[role]{cursor:pointer}g[role]:hover rect,g[role]:focus rect{stroke:var(--accent);stroke-width:2}
+svg text{fill:var(--text);font:13px 'Segoe UI',sans-serif;pointer-events:none}
+p{white-space:pre-line;overflow-wrap:anywhere}h1{font-size:21px;line-height:1.28;overflow-wrap:anywhere;margin:10px 0}
+h2{font-size:13px;margin-top:24px;color:var(--mute)}#message{padding:16px 22px;border-top:1px solid var(--line)}
+#more,#morelinks{margin:10px 0}button:disabled{opacity:.4;cursor:default}
+#empty{padding:12px 6px}#context{margin:10px 0}
+@media(max-height:730px){#collections button{padding:4px 9px}aside{padding-top:10px}}
+@media(max-width:980px){body{display:block}main{display:block}aside{max-height:none}#results{max-height:215px}#collections{grid-template-columns:repeat(auto-fit,minmax(232px,1fr))}figure{max-width:680px;margin:auto;width:100%}article{border-top:1px solid var(--line)}header,nav{gap:8px}nav{font-size:12px}#map{max-height:none}}
+</style></head>
+<body>
+<header><div class="bar"><strong>OpenAlgo Research</strong><span class="meta">Graphify</span><span id="count"></span></div>
+<nav><a href="http://127.0.0.1:5000/scanner-research">Workspaces ↗</a><a href="N1018.html">NIFTY 10:18</a><a href="N1018_RESULTS.html">Historical grid</a><a href="GRAPH_REPORT.md">Report</a></nav></header>
+<main>
+<aside aria-label="Browse knowledge">
+<div id="filters"><label for="q">Search the graph</label><input type="search" id="q" placeholder="Study, rule, file or strategy…" autocomplete="off">
+<div id="collections" role="group" aria-label="Collections"></div>
+<details id="advanced"><summary>Advanced filters</summary>
+<label for="technical">Technical community</label><select id="technical"></select>
+</details></div>
+<div id="summary"><small id="matches" role="status"></small><button id="clear">Clear filters</button></div>
+<div id="results"><div id="list"></div><div id="empty" class="meta" hidden>No matches in this view. Try another collection or clear the filters.</div><button id="more">More results</button></div>
+</aside>
+<section aria-label="Relationship map"><div class="bar"><button id="back">← Back</button><span class="meta" id="scope"></span><button id="home">Overview</button></div>
+<figure><svg viewBox="0 0 730 600" id="map" aria-label="Selected topic and direct connections"></svg></figure>
+<div id="message" class="meta">Connections span all six collections. Select a topic to follow it, or use Back to return to your results.</div></section>
+<article aria-label="Details"><small id="group"></small><h1 id="title"></h1><p id="details"></p><p class="meta" id="loc"></p>
+<a id="record" rel="noreferrer" target="_blank">Open in OpenAlgo ↗</a>
+<h2 id="related"></h2><div id="links"></div><button id="morelinks">More connections</button></article>
+</main>
+<script type="application/json" id="data">__GRAPH_DATA__</script>
+<script>
+'use strict'
+const el=id=>document.getElementById(id),{nodes,edges,collections}=JSON.parse(el('data').textContent)
+const adj=nodes.map(()=>[]),fmt=n=>n.toLocaleString('en-IN'), names=['All Knowledge',...collections]
+for(const [a,b,r,c] of edges){adj[a].push([b,r,c,'→']);adj[b].push([a,r,c,'←'])}
+const colors=['#62ddc2','#6cafff','#a9a1ff','#f3b869','#63dfb6','#69cfe7','#ec9fc6']
+const icons=[
+ 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+ 'M4 21V4h9l1 2h6v9h-7l-1-2H4',
+ 'M9 3h6 M10 3v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3 M8 14h8',
+ 'M12 2l8 3v6q0 7-8 11-8-4-8-11V5z M8 11l3 3 5-5',
+ 'M3 3v18h18 M6 15l5-6 4 3 6-8 M16 4h5v5',
+ 'M7 7l-5 5 5 5 M17 7l5 5-5 5 M14 4l-4 16',
+ 'M9 18v-2c-8-6-2-14 3-14s11 8 3 14v2z M10 21h4'
+]
+const title=i=>nodes[i][1]||nodes[i][0],clean=s=>String(s).toLowerCase().replace(/[_./-]+/g,' ')
+const words=nodes.map(n=>clean([...n.slice(0,6),n[7]].join(' ')))
+const community=n=>String(n[8]??n[2]),accent=i=>colors[names.indexOf(nodes[i][7])]
+const totals=names.map((name,j)=>j?nodes.filter(n=>n[7]===name).length:nodes.length)
+const overview=nodes.findIndex(n=>n[0]==='oa_work:overview')
+const home=overview<0?Math.max(0,nodes.findIndex(n=>n[0]==='oa_archive_root')):overview
+const anchors=['','oa_btst','oa_archive_root','oa_work:holdout-evidence','oa_lb:index','oa_software:home','nifty_journey:start']
+let current=home,category=0,stack=[],limit=35,shown=40,filtered=[]
+el('count').textContent=fmt(nodes.length)+' nodes · '+fmt(edges.length)+' links'
+function svg(tag,parent,attrs,txt){
+ const x=document.createElementNS('http://www.w3.org/2000/svg',tag)
+ for(const [k,v] of Object.entries(attrs))x.setAttribute(k,v)
+ if(txt)x.textContent=txt;parent.append(x);return x
+}
+const tabs=names.map((name,j)=>{
+ const button=document.createElement('button')
+ button.setAttribute('aria-label',name)
+ button.style.setProperty('--accent',colors[j])
+ const mark=svg('svg',button,{viewBox:'0 0 24 24',height:17,width:17,fill:'none',stroke:'currentColor','stroke-width':1.7,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':true})
+ svg('path',mark,{d:icons[j]})
+ const total=document.createElement('small');total.textContent=fmt(totals[j])
+ button.append(name,total);button.onclick=()=>{category=j;communities();filter()}
+ el('collections').append(button);return button
+})
+function communities(value=''){
+ const select=el('technical'),groups=new Map()
+ for(const n of nodes){
+  if(category&&n[7]!==names[category])continue
+  const id=community(n)
+  if(!groups.has(id))groups.set(id,{label:(n[2]||'Unnamed').trim(),count:0})
+  groups.get(id).count++
+ }
+ select.replaceChildren(new Option('All communities ('+fmt(groups.size)+')',''))
+ for(const [id,{label,count}] of [...groups].sort((a,b)=>a[1].label.localeCompare(b[1].label)||Number(a[0])-Number(b[0]))){
+  select.add(new Option(label+' · #'+id+' ('+fmt(count)+')',id))
+ }
+ select.value=groups.has(value)?value:''
+ tabs.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===category)))
+}
+function entry(i,caption){
+ const b=document.createElement('button'),sub=document.createElement('small')
+ b.textContent=title(i);sub.textContent=nodes[i][7]+' · '+caption;sub.className='dot'
+ sub.style.setProperty('--accent',accent(i))
+ b.append(sub);b.onclick=()=>follow(i);b.setAttribute('aria-current',String(i===current));return b
+}
+function matches(){
+ const terms=clean(el('q').value).trim().split(/\s+/).filter(Boolean),group=el('technical').value
+ filtered=[]
+ for(let i=0;i<nodes.length;i++){
+  const n=nodes[i],id=n[0]
+  if(category&&n[7]!==names[category]||group&&community(n)!==group)continue
+  if(!terms.every(w=>words[i].includes(w)))continue
+  const label=clean(title(i))
+  const feature=category?id===anchors[category]:i===home
+  const guide=id.startsWith('oa_work:')&&!id.startsWith('oa_work:file:')||id.startsWith('nifty_journey:')
+  const weight=terms.length?terms.filter(w=>label.includes(w)).length*1e5+(label===terms.join(' ')?1e6:0):feature?1e6:guide?1e5:0
+  filtered.push([i,weight+adj[i].length])
+ }
+ filtered.sort((a,b)=>b[1]-a[1])
+ el('clear').hidden=!(category||terms.length||group)
+ el('advanced').querySelector('summary').textContent=group?'Advanced filters · 1 active':'Advanced filters'
+}
+function filter(){
+ stack=[];limit=35;matches();el('results').scrollTop=0
+ display(filtered.length?filtered[0][0]:-1)
+}
+function results(){
+ el('matches').textContent=fmt(filtered.length)+(filtered.length===1?' result':' results')
+ el('more').hidden=filtered.length<=limit;el('empty').hidden=!!filtered.length
+ el('list').replaceChildren(...filtered.slice(0,limit).map(([i])=>entry(i,fmt(adj[i].length)+(adj[i].length===1?' link':' links'))))
+}
+function follow(i){
+ if(i===current)return
+ stack.push({current,category,limit,q:el('q').value,group:el('technical').value,scroll:el('results').scrollTop})
+ if(stack.length>100)stack.shift()
+ if(!filtered.some(([row])=>row===i)){
+  if(category)category=names.indexOf(nodes[i][7])
+  el('q').value='';communities();matches();limit=35;el('results').scrollTop=0
+ }
+ display(i)
+}
+function wrapLabel(t){
+ const lines=[]
+ for(let row=0;row<2&&t.length;row++){
+  if(t.length<=26){lines.push(t);break}
+  const limit=row?25:26,space=t.lastIndexOf(' ',limit)
+  const end=space>10?space:limit
+  lines.push(t.slice(0,end).trim()+(row?'…':''))
+  t=t.slice(end).trim()
+ }
+ return lines
+}
+function draw(){
+ const m=el('map');m.replaceChildren()
+ const a=adj[current].slice(0,10)
+ function pill(i,x,y,focus){
+  const color=accent(i)
+  const g=svg('g',m,focus?{}:{role:'button',tabindex:'0','aria-label':title(i)})
+  g.style.setProperty('--accent',color)
+  if(!focus){g.onclick=()=>follow(i);g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();follow(i)}}}
+  svg('title',g,{},nodes[i][7]+' · '+title(i))
+  svg('rect',g,{x:x-104,y:y-32,width:208,height:64,rx:9,stroke:focus?color:'#32465b',fill:focus?'#203042':'#172532'})
+  svg('rect',g,{x:x-16,y:y-33,width:32,height:3,rx:1.5,fill:color})
+  const lines=wrapLabel(title(i))
+  lines.forEach((v,j)=>{
+   const label=svg('text',g,{x,y:y+(lines.length===1?5:j*18-4),'text-anchor':'middle'},v)
+   if(label.getComputedTextLength()>190){label.setAttribute('textLength','190');label.setAttribute('lengthAdjust','spacingAndGlyphs')}
+  })
+ }
+ const coords=a.map((_,j)=>[j%2?612:118,300+(Math.floor(j/2)-(Math.ceil((a.length-j%2)/2)-1)/2)*112])
+ for(const [x,y] of coords)svg('path',m,{d:'M365 300 Q365 '+y+' '+x+' '+y,stroke:'#4a7382','stroke-width':1.6,fill:'none'})
+ a.forEach(([i],j)=>pill(i,...coords[j],false));pill(current,365,300,true)
+ el('scope').textContent=fmt(a.length)+' of '+fmt(adj[current].length)+' connections'
+}
+function links(){
+ el('links').replaceChildren(...adj[current].slice(0,shown).map(([i,r,c,d])=>entry(i,d+' '+r.replaceAll('_',' ')+' · '+c)))
+ el('morelinks').hidden=shown>=adj[current].length
+}
+function display(i){
+ current=i;shown=40;el('back').disabled=!stack.length;results()
+ el('title').parentElement.scrollTop=0
+ if(i<0){
+  for(const id of ['map','links','details','loc','group','related'])el(id).replaceChildren()
+  el('group').hidden=true;el('morelinks').hidden=true;el('record').hidden=true
+  el('scope').textContent='No matches';el('title').textContent='No matching topics'
+  el('details').textContent='Try a different search or clear the filters to browse all collections.'
+  return
+ }
+ const n=nodes[i]
+ el('title').textContent=title(i);el('group').hidden=false
+ el('group').textContent=n[7];el('group').style.setProperty('--accent',accent(i))
+ el('details').textContent=n[5];el('loc').textContent=[n[3],n[4]].filter(Boolean).join(' · ')
+ el('related').textContent='Connections ('+fmt(adj[i].length)+')'
+ const record=adj[i].find(([other,rel,,direction])=>direction==='←'&&rel==='documented_by'&&nodes[other][0].startsWith('oa_archive:'))
+ const href=n[6]||(record?nodes[record[0]][6]:'')
+ const ok=/^http:\/\/127\.0\.0\.1:5000\/scanner-research(?:\?|$)/.test(href)
+ el('record').hidden=!ok;el('record').href=ok?href:'#'
+ draw();links()
+}
+function reset(){category=0;el('q').value='';el('advanced').open=false;communities();filter()}
+el('q').oninput=filter;el('technical').onchange=filter
+el('q').onkeydown=e=>{if(e.key==='Enter'&&filtered.length)follow(filtered[0][0])}
+el('home').onclick=el('clear').onclick=reset
+el('back').onclick=()=>{
+ if(!stack.length)return
+ const previous=stack.pop();category=previous.category;limit=previous.limit;el('q').value=previous.q
+ communities(previous.group);matches();display(previous.current);el('results').scrollTop=previous.scroll
+}
+el('more').onclick=()=>{limit+=35;results()};el('morelinks').onclick=()=>{shown+=40;links()}
+reset()
+</script></body></html>

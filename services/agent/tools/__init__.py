@@ -518,6 +518,15 @@ class ToolkitSpec:
 #: costs nothing.
 TOOLKITS: list[ToolkitSpec] = [
     ToolkitSpec(
+        key="research",
+        engines=NotForEngines("Research requires the reviewed in-app provider and its study permissions."),
+        module="services.agent.tools.research",
+        attr="ResearchToolkit",
+        surfaces=frozenset({SURFACE_CHAT}),
+        order=35,
+        description="Saved historical research and bounded, validated research supervision.",
+    ),
+    ToolkitSpec(
         key="market",
         engines=True,
         module="services.agent.tools.market",
@@ -753,6 +762,15 @@ TOOLKITS: list[ToolkitSpec] = [
             "Save an OpenScript source to strategies/openscript/ for the /charts editor to "
             "compile. Never compiles or runs it."
         ),
+    ),
+    ToolkitSpec(
+        key="options_backtest",
+        engines=NotForEngines("Research requires the reviewed in-app provider and its study permissions."),
+        module="services.agent.tools.options_backtest",
+        attr="OptionsBacktestToolkit",
+        surfaces=frozenset({SURFACE_CHAT, SURFACE_CHART}),
+        order=66,
+        description="Inspect saved options runs and request approved comparisons using their frozen data.",
     ),
     ToolkitSpec(
         key="commands",

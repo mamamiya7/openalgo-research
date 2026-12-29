@@ -119,9 +119,11 @@ function MenuPage({ item }: { item: NavItem }) {
  */
 export function AccountControls({
   variant = 'navbar',
+  showTradingMode = true,
   menu,
 }: {
   variant?: 'navbar' | 'toolbar'
+  showTradingMode?: boolean
   menu: 'account' | 'pages'
 }) {
   const navigate = useNavigate()
@@ -168,6 +170,7 @@ export function AccountControls({
         </Badge>
       )}
 
+      {showTradingMode && <>
       {/* Mode plate */}
       <span className={cn(MODE_PLATE, toolbar ? 'h-5 px-1.5' : 'h-6 px-2')}>
         {/* The toolbar shares its row with the whole chart toolbar, so the long
@@ -190,6 +193,7 @@ export function AccountControls({
       >
         <ModeGlyph toggling={isTogglingMode} live={appMode === 'live'} />
       </Button>
+      </>}
 
       {/* Theme Toggle */}
       <Button
@@ -197,7 +201,7 @@ export function AccountControls({
         size={switchSize}
         className={switchPlace}
         onClick={toggleMode}
-        disabled={appMode !== 'live'}
+        disabled={showTradingMode && appMode !== 'live'}
         title={themeToggleLabel}
         aria-label={themeToggleLabel}
       >

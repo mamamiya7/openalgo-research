@@ -1,0 +1,1 @@
+import{d as e,m as t}from"./react-vendor-DswVLT3R.js";import{OptionsBacktestPanel as n}from"./OptionsBacktestPanel-CbDR5v1U.js";var r=t();function i(){let t=e();return(0,r.jsx)(n,{backLabel:`Back to Tools`,onOpenChart:()=>void t(`/tools`)})}export{i as default};

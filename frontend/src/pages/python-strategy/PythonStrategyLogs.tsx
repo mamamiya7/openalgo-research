@@ -20,6 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import type { LogContent, LogFile, PythonStrategy } from '@/types/python-strategy'
 import { showToast } from '@/utils/toast'
+import { BtstLogView, isBtstStrategy, isTodayRun } from './BtstLogView'
 import { PyBand } from './parts/PyBand'
 import { BAND_BUTTON, INSET, RULE } from './parts/styles'
 
@@ -43,6 +44,9 @@ export default function PythonStrategyLogs() {
   const [clearing, setClearing] = useState(false)
   const [clearDialogOpen, setClearDialogOpen] = useState(false)
   const [autoRefresh, setAutoRefresh] = useState(true)
+  const isBtst = isBtstStrategy(strategyId)
+  const currentRun = strategy?.status === 'running' && selectedLog === logFiles[0]?.name
+  const [logFailed, setLogFailed] = useState(false)
 
   const fetchData = async () => {
     if (!strategyId) return
@@ -86,7 +90,9 @@ export default function PythonStrategyLogs() {
       const content = await pythonStrategyApi.getLogContent(strategyId, logName)
       if (request !== contentRequest.current) return
       setLogContent(content)
+      setLogFailed(false)
     } catch (_error) {
+      if (request === contentRequest.current) setLogFailed(true)
       // Only show toast for manual fetch, not auto-refresh
       if (showLoading && request === contentRequest.current) {
         showToast.error('Failed to load log content', 'pythonStrategy')
@@ -112,6 +118,35 @@ export default function PythonStrategyLogs() {
     }
     // react-doctor-disable-next-line react-doctor/exhaustive-deps -- reads again only when the selected log changes; fetchLogContent is rebuilt every render, and its newest-request guard drops a reply for a log no longer selected
   }, [selectedLog])
+
+  // Detect a stop or a newer run without ever starting a strategy or switching files.
+  useEffect(() => {
+    if (!isBtst || !strategyId || !currentRun || !autoRefresh) return
+    let disposed = false
+    let busy = false
+    const timer = setInterval(async () => {
+      if (busy || document.hidden) return
+      busy = true
+      try {
+        const [latest, files] = await Promise.all([
+          pythonStrategyApi.getStrategy(strategyId),
+          pythonStrategyApi.getLogFiles(strategyId),
+        ])
+        if (!disposed) {
+          setStrategy(latest)
+          setLogFiles(files)
+        }
+      } catch {
+        if (!disposed) setLogFailed(true)
+      } finally {
+        busy = false
+      }
+    }, 30000)
+    return () => {
+      disposed = true
+      clearInterval(timer)
+    }
+  }, [autoRefresh, currentRun, isBtst, strategyId])
 
   // Auto-refresh if strategy is running and auto-refresh is enabled
   // biome-ignore lint/correctness/useExhaustiveDependencies: interval should reset only on status/selection/autoRefresh changes; fetchLogContent is recreated every render and adding it would tear down and recreate the 3s interval each render
@@ -176,6 +211,8 @@ export default function PythonStrategyLogs() {
   }
 
   const formatLogName = (name: string) => {
+    const run = isBtst && /_(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)_IST\.log$/.exec(name)
+    if (run) return `Run at ${run[4]}:${run[5]}:${run[6]} IST · ${run[3]}/${run[2]}/${run[1]}`
     // Remove strategy ID prefix if present
     const parts = name.split('_')
     if (parts.length > 1) {
@@ -202,6 +239,14 @@ export default function PythonStrategyLogs() {
   if (!strategy) {
     return null
   }
+
+  const originalLog = logContent && (
+    <LogViewer
+      value={logContent.content}
+      height="500px"
+      followTail={strategy.status === 'running' && autoRefresh}
+    />
+  )
 
   return (
     <div data-page-flush className={cn('flex min-w-0 flex-col lg:min-h-[32rem]', FILL_HEIGHT)}>
@@ -293,7 +338,14 @@ export default function PythonStrategyLogs() {
                   <button
                     type="button"
                     key={log.name}
-                    onClick={() => setSelectedLog(log.name)}
+                    title={isBtst ? log.name : undefined}
+                      onClick={() => {
+                        if (selectedLog !== log.name) {
+                          ++contentRequest.current
+                          setLogContent(null)
+                          setSelectedLog(log.name)
+                        }
+                      }}
                     className={cn(
                       'relative flex min-h-14 w-full flex-col justify-center gap-1 border-b border-grid py-2 text-left transition-colors duration-120 ease-out motion-reduce:transition-none',
                       'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
@@ -341,7 +393,7 @@ export default function PythonStrategyLogs() {
               <h2 className="text-foreground text-sm leading-5 font-semibold xl:order-1">
                 Log Content
               </h2>
-              {strategy.status === 'running' && (
+              {currentRun && autoRefresh && !logFailed && (
                 <Badge variant="outline" className="gap-1.5 xl:order-4">
                   <span
                     aria-hidden="true"
@@ -386,7 +438,7 @@ export default function PythonStrategyLogs() {
               </div>
             )}
           </div>
-          <div className="relative h-[500px] min-h-0 lg:h-auto lg:flex-1">
+          <div className={'relative h-[500px] min-h-0 lg:h-auto lg:flex-1' + (isBtst ? ' overflow-y-auto p-3' : '')}>
             {!selectedLog ? (
               <div className="text-text-3 flex h-full items-center justify-center px-3 text-center text-sm leading-5">
                 Select a log file to view its contents
@@ -395,6 +447,18 @@ export default function PythonStrategyLogs() {
               <div className="text-text-3 flex h-full items-center justify-center">
                 <RefreshCw className="h-5 w-5 animate-spin motion-reduce:animate-none" />
               </div>
+            ) : logContent && isBtst ? (
+              <BtstLogView
+                key={selectedLog}
+                value={logContent.content}
+                paper={strategyId?.startsWith('nifty_btst_hm_213_') ||
+                  (strategyId?.startsWith('nifty_opening_pop_') && !strategyId.startsWith('nifty_opening_pop_live_'))}
+                saved={!currentRun || !isTodayRun(selectedLog)}
+                paused={!autoRefresh || logFailed}
+                failed={logFailed}
+              >
+                {originalLog}
+              </BtstLogView>
             ) : logContent ? (
               // Flush with the panel: the viewer's own edge and corners give way to its hairlines.
               <LogViewer

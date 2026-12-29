@@ -4,6 +4,7 @@ import { Providers } from '@/app/providers'
 import { AuthSync } from '@/components/auth/AuthSync'
 import { FullWidthLayout } from '@/components/layout/FullWidthLayout'
 import { Layout } from '@/components/layout/Layout'
+import { ResearchLayout } from '@/components/layout/ResearchLayout'
 import { ScrollToTop } from '@/components/layout/ScrollToTop'
 import { PageLoader } from '@/components/ui/page-loader'
 import { usePageTitle } from '@/hooks/usePageTitle'
@@ -13,6 +14,7 @@ import { useBrokerStore } from '@/stores/brokerStore'
 // Public pages
 const Home = lazy(() => import('@/pages/Home'))
 const PortfolioBacktester = lazy(() => import('@/pages/PortfolioBacktester'))
+const OptionsBacktester = lazy(() => import('@/pages/OptionsBacktester'))
 const PortfolioBacktesterResults = lazy(() => import('@/pages/PortfolioBacktesterResults'))
 const SipBacktester = lazy(() => import('@/pages/SipBacktester'))
 const SectorRotation = lazy(() => import('@/pages/SectorRotation'))
@@ -74,6 +76,7 @@ const HistorifyCharts = lazy(() => import('@/pages/HistorifyCharts'))
 
 // Tools & Option Chain
 const Tools = lazy(() => import('@/pages/Tools'))
+const ScannerResearch = lazy(() => import('@/pages/ResearchEntry'))
 const OptionChain = lazy(() => import('@/pages/OptionChain'))
 const IVChart = lazy(() => import('@/pages/IVChart'))
 const Scalping = lazy(() => import('@/pages/Scalping'))
@@ -209,6 +212,12 @@ function App() {
               {/* Dynamic broker TOTP routes for all supported brokers */}
               <Route path="/:broker/auth" element={<BrokerTOTP />} />
 
+              <Route element={<ResearchLayout />}>
+                <Route path="/scanner-research" element={<ScannerResearch />} />
+                <Route path="/tools" element={<Tools />} />
+                <Route path="/tools/options-backtester" element={<OptionsBacktester />} />
+              </Route>
+
               {/* Protected routes - requires broker auth */}
               <Route element={<Layout />}>
                 <Route path="/dashboard" element={<Dashboard />} />
@@ -247,7 +256,6 @@ function App() {
                 <Route path="/sandbox/commissions" element={<SandboxCommissions />} />
                 <Route path="/sandbox/calculator" element={<SandboxCalculator />} />
                 <Route path="/analyzer" element={<Analyzer />} />
-                <Route path="/tools" element={<Tools />} />
                 <Route path="/scalping" element={<Scalping />} />
                 <Route path="/optionchain" element={<OptionChain />} />
                 <Route path="/ivchart" element={<IVChart />} />

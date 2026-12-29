@@ -88,8 +88,8 @@ export function AuthSync({ children }: AuthSyncProps) {
         if (data && isBrokerSession(data)) {
           // Flask session is authenticated with broker - sync to Zustand
           await applyBrokerSession(data)
-        } else if (data && data.status === 'success' && data.authenticated && !data.logged_in) {
-          // User is logged in but hasn't connected broker yet
+        } else if (data && data.status === 'success' && data.authenticated) {
+          // Account-only authentication permits saved Research review without trading access.
           setUser({
             username: data.user ?? '',
             broker: null,

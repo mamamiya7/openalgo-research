@@ -62,7 +62,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   agentErrorMessage,
   agentQueryKeys,
@@ -178,6 +178,7 @@ function chatPath(botId: number | null): string {
 }
 
 export default function AgentChat() {
+  const optionsDraft: unknown = useLocation().state?.optionsBacktestDraft
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const routeId = idFrom(useParams().conversationId)
@@ -1123,6 +1124,7 @@ export default function AgentChat() {
                 </div>
               ) : null}
               <Composer
+                initialDraft={typeof optionsDraft === 'string' ? optionsDraft : undefined}
                 onSend={handleSend}
                 onStop={handleStop}
                 onFollowUp={onFollowUp ? handleFollowUp : undefined}

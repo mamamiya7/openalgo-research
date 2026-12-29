@@ -37,7 +37,8 @@ need → drill into the specific file. Don't load everything at once.
 
 | Topic | Entry point |
 |---|---|
-| Ubuntu server install | [installation-guidelines/getting-started/ubuntu-server-installation.md](installation-guidelines/getting-started/ubuntu-server-installation.md) |
+| OpenAlgo Research: start here | [Guided installation and troubleshooting](research/RUNTIME.md#easy-local-installation-recommended) · [first-time setup](userguide/05-first-time-setup/README.md) |
+| Upstream OpenAlgo Ubuntu server reference | [installation-guidelines/getting-started/ubuntu-server-installation.md](installation-guidelines/getting-started/ubuntu-server-installation.md) |
 | Docker | [docker/README.md](docker/README.md) |
 | Optional gthread web server: fresh installs, switching on Ubuntu and Docker, verification and rollback | [gthread/README.md](gthread/README.md) |
 | Upgrade / SMTP / TOTP / forgot-password | [Upgrade](design/30-upgrade-procedure/README.md) · [SMTP](design/47-smtp-config/README.md) · [TOTP](design/50-totp-configuration/README.md) · [Password reset](design/48-password-reset/README.md) |
@@ -49,6 +50,26 @@ need → drill into the specific file. Don't load everything at once.
 
 | Feature | Entry point |
 |---|---|
+| Native Scanner Research development | [research/BRIEF.md](research/BRIEF.md) · [research/STATUS.md](research/STATUS.md) · [research/SYSTEM_MAP.md](research/SYSTEM_MAP.md) · [research/CONNECTORS.md](research/CONNECTORS.md) · [research/JOURNEYS.md](research/JOURNEYS.md) · [research/EXECUTION_STATUS.md](research/EXECUTION_STATUS.md) |
+| Optional OpenAlgo Rust research engine, supported signals and numerical differences | [research/OPENALGO_ENGINE.md](research/OPENALGO_ENGINE.md) |
+| Integrated scan intents, AI control, bounded feedback loop and phased delivery | [research/INTEGRATED_AI_RESEARCH_PLAN.md](research/INTEGRATED_AI_RESEARCH_PLAN.md) |
+| Complete trader journeys, study library, navigation and asset-aware design | [research/PRODUCT_JOURNEY_MAP.md](research/PRODUCT_JOURNEY_MAP.md) · [research/ASSET_PROFILES.md](research/ASSET_PROFILES.md) · [visual map](research/trader-journey-map.html) |
+| Integrated Research delivery plan: reconciled whole-product backlog, all 34 journeys, dependencies, assets and release acceptance | [research/DELIVERY_PLAN.md](research/DELIVERY_PLAN.md) |
+| Research workflow refinement: import, automatic progress, actionable recovery, decisive findings, saved setup reuse and trader inspection | [research/WORKFLOW_REFINEMENT_20261011.md](research/WORKFLOW_REFINEMENT_20261011.md) |
+| OpenAlgo 2.0.2.5 upgrade, chart/indicator reuse and upstream feature inventory | [research/UPSTREAM_UPDATE_20260916.md](research/UPSTREAM_UPDATE_20260916.md) |
+| Current OpenAlgo 2.0.2.9 host refresh, charts 2.6.7, security fixes and installation migration | [research/UPSTREAM_UPDATE_20261022.md](research/UPSTREAM_UPDATE_20261022.md) |
+| Saved trade charts: frozen native candles, entry/exit markers, visual indicators and bounded bar replay | [research/SAVED_TRADE_CHARTS.md](research/SAVED_TRADE_CHARTS.md) |
+| Proposed one-click Optimize: automatic trading-rule/condition research, causal indicators, validation, benchmarks and findings | [research/AUTOMATED_RESEARCH_PLAN.md](research/AUTOMATED_RESEARCH_PLAN.md) |
+| Native research timing admission: actual CSV timestamps, daily/minute intent and prerequisites for future clock search | [research/TIMING_ADMISSION_20261011.md](research/TIMING_ADMISSION_20261011.md) |
+| Shared native timing evidence: bounded clock choices, one Historify union and a fixed missing-price cohort | [research/TIMING_UNION_20261011.md](research/TIMING_UNION_20261011.md) |
+| Automatic trade timing: shared evidence, joint search, native recovery and exact saved-clock replay | [research/AUTOMATIC_TIMING_20261011.md](research/AUTOMATIC_TIMING_20261011.md) |
+| Research download batching, Historify reuse and bounded evidence publication | [research/DOWNLOAD_PERFORMANCE.md](research/DOWNLOAD_PERFORMANCE.md) |
+| Optimization trial metrics, configurable table columns and settings dialogs | [research/TRIAL_RESULTS.md](research/TRIAL_RESULTS.md) |
+| Continuous report, saved preferences, month/drawdown investigation and evaluation-basis receipts; Optuna study, candidate and comparison/validation plan | [research/REPORT_EXPERIENCE_PLAN.md](research/REPORT_EXPERIENCE_PLAN.md) |
+| Chartink extension to saved research: full journey, names, automatic fields, required choices, engines and results | [research/CHARTINK_JOURNEY.md](research/CHARTINK_JOURNEY.md) |
+| Chrome extension logo, public release steps, store copy and privacy | [research/CHROME_EXTENSION_PUBLISHING.md](research/CHROME_EXTENSION_PUBLISHING.md) · [research/CHARTINK_STORE_LISTING.md](research/CHARTINK_STORE_LISTING.md) · [research/CHARTINK_PRIVACY.md](research/CHARTINK_PRIVACY.md) |
+| Agent (`/agent`) | [design/55-agent/README.md](design/55-agent/README.md) |
+| Agent (`/agent`) and voice | [design/55-agent/README.md](design/55-agent/README.md) · [design/56-voice-agent/README.md](design/56-voice-agent/README.md) |
 | Agent (`/agent`) and voice | [design/55-agent/README.md](design/55-agent/README.md) · [design/56-voice-agent/README.md](design/56-voice-agent/README.md) · [design/59-agent-inbox-and-reports/README.md](design/59-agent-inbox-and-reports/README.md) |
 | The 20 options and portfolio tools, including Strike Profile and Sector Rotation | [userguide/31-tools/README.md](userguide/31-tools/README.md) |
 | Portfolio, SIP and sector-rotation REST APIs | [api/README.md](api/README.md#portfolio-sip-and-sector-analysis) |
@@ -98,3 +119,13 @@ by hand.
 
 - User responsibilities & risk ownership: https://docs.openalgo.in/responsibilities
 - Repository: https://github.com/marketcalls/openalgo · Docs: https://docs.openalgo.in
+
+- [Native research refinement implementation](research/NATIVE_REFINEMENT_20261007.md): current chart and joint-search contracts and remaining delivery gates.
+- [Automatic trailing selection](research/AUTOMATIC_TRAILING_20261011.md): versioned on/off search, native evaluation, saved-state reuse and acceptance gates.
+- [Expanding research validation](research/WALK_FORWARD_20261020.md): development v8 chronology, independent fits, native accounts, recovery and qualification scope.
+- [Method admission foundation](research/METHOD_ADMISSION_20261020.md): typed pinned method definitions, on-demand saved coverage, qualification and the next numerical expansion.
+- [Core method expansion](research/METHOD_EXPANSION_20261021.md): v9 momentum domains, mandatory probes, bounded search, native recovery and preserved legacy identities.
+- [Turnover and recommendation evidence](research/TURNOVER_RECOMMENDATION_20261021.md): v12 fixed daily buy budgets, comparable opportunities, paired uncertainty and actual neighbouring-account gates.
+- [Saved alternatives and volume admission](research/TRADEOFFS_VOLUME_20261021.md): read-only development trade-offs, exact settings inspection and the qualified-data boundary required before capacity limits.
+- [Symbol and date sensitivity](research/SYMBOL_DATE_SENSITIVITY_20261021.md): v14 predeclared native subset accounts, saved support facts, conservative recommendation fallback and recovery.
+- [Volume provenance and portfolio constraints](research/PORTFOLIO_CAPACITY_20261021.md): v13 native volume reuse, modeled participation budgets, causal correlation-aware allocation and saved recommendation audits.

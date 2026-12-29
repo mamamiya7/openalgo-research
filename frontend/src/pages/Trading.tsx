@@ -40,6 +40,11 @@ const DataWindowPanel = lazy(() =>
 const OptionChainPanel = lazy(() =>
   import('@/components/trading/OptionChainPanel').then((m) => ({ default: m.OptionChainPanel }))
 )
+const OptionsBacktestPanel = lazy(() =>
+  import('@/components/trading/OptionsBacktestPanel').then((m) => ({
+    default: m.OptionsBacktestPanel,
+  }))
+)
 const ScriptPanel = lazy(() =>
   import('@/components/trading/ScriptPanel').then((m) => ({ default: m.ScriptPanel }))
 )
@@ -325,6 +330,9 @@ function TradingWorkspace({ account }: { account: string | null }) {
   const [apiKey, setApiKey] = useState<string | null>(null)
   const [wsUrl, setWsUrl] = useState<string | null>(null)
   const [noApiKey, setNoApiKey] = useState(false)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const optionsView = searchParams.get('options')
+  const optionsBacktestOpen = optionsView === 'setup' || optionsView === 'runs'
 
   /* ── one drawing rail for every pane ─────────────────────────────────── */
   const [tool, setTool] = useState<string | null>(null)
@@ -372,6 +380,21 @@ function TradingWorkspace({ account }: { account: string | null }) {
    * the switch between them.
    */
   const [backtestFile, setBacktestFile] = useState<string | null>(null)
+  const [optionsBacktestScript, setOptionsBacktestScript] = useState<string | undefined>()
+  function openOptionsBacktest(source?: string, view: 'setup' | 'runs' = 'setup') {
+    setOptionsBacktestScript(source)
+    const next = new URLSearchParams(searchParams)
+    next.set('options', view)
+    next.delete('optionRun')
+    setSearchParams(next)
+  }
+  function closeOptionsBacktest() {
+    setOptionsBacktestScript(undefined)
+    const next = new URLSearchParams(searchParams)
+    next.delete('options')
+    next.delete('optionRun')
+    setSearchParams(next, { replace: true })
+  }
   /** The chart the Backtest panel's marks are on, so clearing reaches it. */
   const backtestMarked = useRef<TradingTerminal | null>(null)
   const showScriptSource = useCallback((file: string) => {
@@ -856,6 +879,7 @@ function TradingWorkspace({ account }: { account: string | null }) {
    * timeline is an order, so no press can place, change or cancel one.
    */
   useEffect(() => {
+    if (optionsBacktestOpen) return
     const onKey = (e: KeyboardEvent) => {
       const direction = historyChord(e)
       if (!direction || e.repeat || workspacePending.current) return
@@ -869,7 +893,7 @@ function TradingWorkspace({ account }: { account: string | null }) {
     }
     window.addEventListener('keydown', onKey, { capture: true })
     return () => window.removeEventListener('keydown', onKey, { capture: true })
-  }, [])
+  }, [optionsBacktestOpen])
 
   /** The dock fills this; each chart's right-click menu reads it as it opens. */
   const orderBridge = useRef<ChartOrderBridgeRef['current']>(null)
@@ -922,7 +946,7 @@ function TradingWorkspace({ account }: { account: string | null }) {
    * the only thing open. escapeTarget holds that rule.
    */
   useEffect(() => {
-    if (!panel && !dock) return
+    if (optionsBacktestOpen || (!panel && !dock)) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (tool) return
@@ -962,7 +986,7 @@ function TradingWorkspace({ account }: { account: string | null }) {
     // first, making this handler also close the panel underneath it.
     window.addEventListener('keydown', onKey, { capture: true })
     return () => window.removeEventListener('keydown', onKey, { capture: true })
-  }, [panel, dock, tool, phone])
+  }, [panel, dock, tool, phone, optionsBacktestOpen])
 
   useEffect(() => {
     localStorage.setItem(SYNC_KEY, JSON.stringify(sync))
@@ -980,9 +1004,10 @@ function TradingWorkspace({ account }: { account: string | null }) {
     return () => group.destroy()
   }, [])
 
-  // Fetch the API key + WS URL once; every pane shares them.
-  // react-doctor-disable-next-line react-doctor/no-fetch-in-effect -- runs once on mount, and the alive flag the cleanup clears drops a reply that lands after unmount
+  // Only the live chart needs a key and WebSocket. A saved run can open directly.
+  // react-doctor-disable-next-line react-doctor/no-fetch-in-effect -- loads chart connection settings on entry and discards late replies after leaving
   useEffect(() => {
+    if (optionsBacktestOpen || apiKey) return
     let alive = true
     ;(async () => {
       try {
@@ -991,10 +1016,11 @@ function TradingWorkspace({ account }: { account: string | null }) {
           fetch('/api/websocket/config').then(readJsonReply),
         ])
         if (!alive) return
-        if (keyRes.status !== 'success') {
+        if (keyRes.status !== 'success' || !keyRes.api_key) {
           setNoApiKey(true)
           return
         }
+        setNoApiKey(false)
         setApiKey(keyRes.api_key)
         setWsUrl(cfgRes.websocket_url || 'ws://127.0.0.1:8765')
       } catch {
@@ -1004,7 +1030,7 @@ function TradingWorkspace({ account }: { account: string | null }) {
     return () => {
       alive = false
     }
-  }, [])
+  }, [apiKey, optionsBacktestOpen])
 
   const layout = LAYOUTS.find((l) => l.id === layoutId) ?? LAYOUTS[0]
   /**
@@ -1440,7 +1466,6 @@ function TradingWorkspace({ account }: { account: string | null }) {
    * parameters are dropped once applied, so a refresh keeps whatever the
    * trader has charted since.
    */
-  const [searchParams, setSearchParams] = useSearchParams()
   const handledChartQuery = useRef<string | null>(null)
   useEffect(() => {
     if (!hasChartRequest(searchParams)) return
@@ -1789,7 +1814,11 @@ function TradingWorkspace({ account }: { account: string | null }) {
 
   const accountControls = (
     <div className={cn('flex shrink-0 items-center gap-1 pr-2 pl-0.5', ACCOUNT_HIT, PHONE_ACCOUNT)}>
-      <AccountControls variant="toolbar" menu="pages" />
+      <AccountControls
+        variant="toolbar"
+        menu="pages"
+        showTradingMode={Boolean(apiKey && wsUrl) && !optionsBacktestOpen}
+      />
     </div>
   )
 
@@ -1797,7 +1826,7 @@ function TradingWorkspace({ account }: { account: string | null }) {
     <ChartOrderBridgeContext.Provider value={orderBridge}>
       <div className={cn('flex flex-1 flex-col overflow-hidden', PHONE_PAGE)}>
         {/* Rail + grid */}
-        <div aria-live="polite">
+        <div aria-live="polite" hidden={optionsBacktestOpen}>
           {autosave.error && (
             <p role="alert" className={cn(STRIP, 'text-loss')}>
               Workspace not saved: {autosave.error}
@@ -1863,21 +1892,28 @@ function TradingWorkspace({ account }: { account: string | null }) {
             ref={setToolbarHost}
             className={cn(
               "relative h-full min-w-0 flex-1 [&>[role=toolbar]]:h-full max-[1640px]:[&>[role=toolbar]]:pr-8 max-[1640px]:after:pointer-events-none max-[1640px]:after:absolute max-[1640px]:after:inset-y-0 max-[1640px]:after:right-0 max-[1640px]:after:w-8 max-[1640px]:after:bg-linear-to-r max-[1640px]:after:from-transparent max-[1640px]:after:via-canvas max-[1640px]:after:via-50% max-[1640px]:after:to-canvas max-[1640px]:after:content-['']",
-              PHONE_TOOLBAR_HOST
+              PHONE_TOOLBAR_HOST,
+              optionsBacktestOpen && 'hidden'
             )}
             data-workspace-toolbar
           />
-          <ToolbarDivider className={PHONE_HIDDEN} />
+          {optionsBacktestOpen ? (
+            <span className="ml-2 flex-1 text-xs text-text-2 max-md:basis-full max-md:py-2">
+              Historical simulation
+            </span>
+          ) : (
+            <ToolbarDivider className={PHONE_HIDDEN} />
+          )}
           {!phone && accountControls}
         </div>
         {/* The work area: the charts and their panels, then the dock. Its
             box exists only on a phone, where an open book covers it. */}
-        <div className={WORK_AREA}>
+        <div className={optionsBacktestOpen ? 'hidden' : WORK_AREA}>
           <main
             className={cn('flex min-h-0 flex-1', workMain(dock !== null))}
             // Where a tablet's panel drawer stops, so the bar stays in reach.
             style={{ '--chart-bottom-bar': `${BOTTOM_BAR_PX}px` } as CSSProperties}
-            inert={workspace.pending ? true : undefined}
+            inert={workspace.pending || optionsBacktestOpen ? true : undefined}
           >
             {apiKey && wsUrl && (
               <DrawingRail
@@ -1910,11 +1946,40 @@ function TradingWorkspace({ account }: { account: string | null }) {
             )}
             <div className="relative min-h-0 min-w-0 flex-1 bg-canvas">
               {noApiKey ? (
-                <div className={BOOT_STATE}>
-                  <p>No API key found for charting.</p>
-                  <a href="/apikey" className={BOOT_LINK}>
-                    Generate an API key
-                  </a>
+                <div className="flex h-full items-center justify-center overflow-y-auto p-6">
+                  <section className="w-full max-w-lg space-y-4 rounded-xl border bg-card p-6 sm:p-8">
+                    <div className="space-y-2">
+                      <h1 className="text-2xl font-semibold tracking-tight">Options backtest</h1>
+                      <p className="text-sm text-text-2">
+                        Replay a NIFTY weekly options strategy or reopen a saved run.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" onClick={() => openOptionsBacktest()}>
+                        New backtest
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => openOptionsBacktest(undefined, 'runs')}
+                      >
+                        View saved runs
+                      </Button>
+                    </div>
+                    <details className="border-t pt-4 text-xs text-text-2">
+                      <summary className="cursor-pointer font-medium">Live chart setup</summary>
+                      <p className="mt-2 leading-relaxed">
+                        OpenAlgo uses a local API key to connect the live chart. Historical options
+                        backtests are available from the buttons above.
+                      </p>
+                      <Link
+                        to="/apikey"
+                        className={cn(BOOT_LINK, 'mt-2 inline-block')}
+                      >
+                        Set up the live chart
+                      </Link>
+                    </details>
+                  </section>
                 </div>
               ) : apiKey && wsUrl && linkGroup ? (
                 <div className="relative h-full">
@@ -2151,6 +2216,7 @@ function TradingWorkspace({ account }: { account: string | null }) {
             {apiKey && wsUrl && panel === 'backtest' && (
               <BacktestPanel
                 apiKey={apiKey}
+                onOpenOptions={() => openOptionsBacktest()}
                 // The same reader the assistant uses, for the same reason: a run
                 // is of the instrument and interval on the chart at the moment
                 // Run is pressed, not of whatever this page last rendered with.
@@ -2184,6 +2250,10 @@ function TradingWorkspace({ account }: { account: string | null }) {
                   }}
                   openFile={scriptSource}
                   onOpened={() => setScriptSource(null)}
+                  onOpenOptionsBacktest={(source) => {
+                    setBacktestFile(null)
+                    openOptionsBacktest(source)
+                  }}
                   // **Applying a strategy does both halves, because it is one act.**
                   //
                   // A strategy has two things to show and they used to arrive by
@@ -2224,7 +2294,7 @@ function TradingWorkspace({ account }: { account: string | null }) {
           {/* The bottom dock: orders, positions and trades across every symbol.
               Under the rails and the side panel, full width, because the books
               are the workspace's and not one pane's. */}
-          {apiKey && wsUrl && (
+          {apiKey && wsUrl && !optionsBacktestOpen && (
             <div className={dockSlot(dock !== null)}>
               <TradingDock
                 tab={dock}
@@ -2238,7 +2308,18 @@ function TradingWorkspace({ account }: { account: string | null }) {
             </div>
           )}
         </div>
-        {phone && apiKey && wsUrl && (
+        {optionsBacktestOpen && (
+          <Suspense
+            fallback={<output className="block p-6 text-sm">Opening options backtest…</output>}
+          >
+            <OptionsBacktestPanel
+              initialScript={optionsBacktestScript}
+              onOpenChart={closeOptionsBacktest}
+            />
+          </Suspense>
+        )}
+
+        {phone && apiKey && wsUrl && !optionsBacktestOpen && (
           <PhoneTabBar panel={panel} dock={dock} onPanelChange={setPanel} onDockChange={setDock} />
         )}
       </div>

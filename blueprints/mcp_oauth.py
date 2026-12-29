@@ -108,6 +108,8 @@ TOKEN_RATE_LIMIT = "20 per minute"
 SCOPE_READ_MARKET = "read:market"
 SCOPE_READ_ACCOUNT = "read:account"
 SCOPE_WRITE_ORDERS = "write:orders"
+SCOPE_READ_RESEARCH = "read:research"
+SCOPE_WRITE_RESEARCH = "write:research"
 
 MAX_CLIENT_NAME_LEN = 200
 MAX_REDIRECT_URIS = 5
@@ -137,7 +139,7 @@ def _supported_scopes() -> list[str]:
     any DCR or authorize request that asks for it returns ``invalid_scope``,
     and the token endpoint leaves it out of the access tokens it issues.
     """
-    return usable_scopes([SCOPE_READ_MARKET, SCOPE_READ_ACCOUNT, SCOPE_WRITE_ORDERS])
+    return usable_scopes([SCOPE_READ_MARKET, SCOPE_READ_ACCOUNT, SCOPE_READ_RESEARCH, SCOPE_WRITE_RESEARCH, SCOPE_WRITE_ORDERS])
 
 
 def _oauth_error(error_code: str, description: str, status: int):
@@ -561,7 +563,7 @@ _CONSENT_TEMPLATE = """\
       {% for s in scopes %}
       <li>
         <div class="scope-name">{{ s }}</div>
-        <div class="scope-desc">{% if s == 'read:market' %}Read live and historical market data — quotes, depth, history.{% elif s == 'read:account' %}Read your portfolio: orders, holdings, positions, funds. Send alerts to your own Telegram, and to the Slack and Discord channels you switched on.{% elif s == 'write:orders' %}Place, modify and cancel real orders on your behalf.{% else %}{{ s }}{% endif %}</div>
+        <div class="scope-desc">{% if s == 'read:market' %}Read live and historical market data — quotes, depth, history.{% elif s == 'read:account' %}Read your portfolio: orders, holdings, positions, funds. Send alerts to your own Telegram, and to the Slack and Discord channels you switched on.{% elif s == 'write:orders' %}Place, modify and cancel real orders on your behalf.{% elif s == 'read:research' %}Read saved research inputs, previews, backtest results and strategy definitions.{% elif s == 'write:research' %}Upload signal CSVs and start, cancel, resume or replay historical research runs. No trading orders.{% else %}{{ s }}{% endif %}</div>
       </li>
       {% endfor %}
     </ul>

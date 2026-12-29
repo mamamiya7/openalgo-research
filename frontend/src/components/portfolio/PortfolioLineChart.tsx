@@ -32,12 +32,15 @@ interface Props {
   height?: number
   /** Formats the crosshair readout; defaults to a plain number. */
   format?: (v: number) => string
+  /** Initial view only; the full series stays available for zooming and panning. */
+  initialRange?: { from: number; to: number }
 }
 
 /** ISO date -> epoch seconds, which is what the chart indexes on. */
-const toEpoch = (iso: string) => Math.floor(new Date(`${iso}T00:00:00Z`).getTime() / 1000)
+const toEpoch = (iso: string) =>
+  Math.floor(new Date(iso.includes('T') ? iso : `${iso}T00:00:00Z`).getTime() / 1000)
 
-export function PortfolioLineChart({ series, height = 320, format }: Props) {
+export function PortfolioLineChart({ series, height = 320, format, initialRange }: Props) {
   const holder = useRef<HTMLDivElement>(null)
   const [readout, setReadout] = useState<{ label: string; values: string[] } | null>(null)
   const { mode, appMode } = useThemeStore()
@@ -76,6 +79,7 @@ export function PortfolioLineChart({ series, height = 320, format }: Props) {
 
     const longest = series.reduce((a, b) => (a.data.length >= b.data.length ? a : b))
     chart.timeScale.fitContent(longest.data.length)
+    if (initialRange) chart.timeScale.setVisibleLogicalRange(initialRange)
 
     // Crosshair readout. The chart is canvas-only and ships no DOM, so the
     // label is ours to render — which also keeps it styled like the rest of
@@ -86,8 +90,9 @@ export function PortfolioLineChart({ series, height = 320, format }: Props) {
         setReadout(null)
         return
       }
+      const day = longest.data[i]?.date
       setReadout({
-        label: formatDate(longest.data[i]?.date),
+        label: day?.includes('T') ? day.replace('T', ' ').replace('+05:30', ' IST') : formatDate(day),
         values: series.map((s) => {
           const v = s.data[i]?.value
           return v === undefined ? MISSING : format ? format(v) : formatIndian(v, 2)
@@ -98,7 +103,7 @@ export function PortfolioLineChart({ series, height = 320, format }: Props) {
     // The engine tracks its own container size, so there is no resize call to
     // make here; destroying it on unmount is the whole cleanup.
     return () => chart.destroy()
-  }, [series, format, mode, appMode])
+  }, [series, format, mode, appMode, initialRange])
 
   return (
     <div className="space-y-2">

@@ -97,6 +97,15 @@ describe('Message rendering controls', () => {
     expect(link?.getAttribute('rel')).toContain('noopener')
   })
 
+  it('preserves the native study and exact result identifiers in a research link', () => {
+    const path = `/scanner-research?experiment=${'a'.repeat(32)}&view=results&job=${'b'.repeat(32)}`
+    renderAssistant(`[Open in Backtest & Optimize](${path})`)
+    expect(screen.getByRole('link', { name: 'Open in Backtest & Optimize' })).toHaveAttribute(
+      'href',
+      path
+    )
+  })
+
   it('does not render a javascript: link as a usable href', () => {
     const { container } = renderAssistant('[click](javascript:alert(1))\n')
     const link = container.querySelector('a')

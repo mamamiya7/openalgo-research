@@ -213,6 +213,8 @@ def save_broker(broker):
     entry = guide(broker)
     name = entry["name"]
     data = (request.get_json(silent=True) or {}) if request.is_json else request.form
+    if request.is_json and not isinstance(data, dict):
+        return _error("Submit broker keys as a JSON object.", 400)
     used = {f["key"] for f in entry["fields"]}
 
     values = {}

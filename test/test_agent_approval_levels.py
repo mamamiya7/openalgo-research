@@ -69,6 +69,7 @@ EXPECTED: dict[tuple[al.ToolClass, str | None], tuple[al.Verdict, al.Verdict, al
     (al.ToolClass.OWN, None): (R, R, R),
     (al.ToolClass.WRITE, None): (A, A, R),
     (al.ToolClass.ROUTINE, None): (A, A, A),
+    (al.ToolClass.RESEARCH_GRANT, None): (A, A, A),
     (al.ToolClass.CONNECTOR, permissions.ALLOW): (R, R, R),
     (al.ToolClass.CONNECTOR, permissions.ASK): (A, A, A),
     (al.ToolClass.CONNECTOR, permissions.BLOCK): (B, B, B),
@@ -149,6 +150,11 @@ class TestTheTable:
 
         assert not al.level_approvable() & {*MUTATING_TOOLS, *APPROVAL_VIEWS}
         assert al.level_approvable() == {"save_python_strategy", "save_openscript", "save_flow"}
+
+    @pytest.mark.parametrize("tool", ["research_run_automatic", "research_open_supervisor"])
+    def test_historical_research_grants_keep_explicit_approval(self, tool: str) -> None:
+        assert al.class_of(tool) is al.ToolClass.RESEARCH_GRANT
+        assert tool not in al.level_approvable()
 
     @pytest.mark.parametrize("kind", KINDS)
     @pytest.mark.parametrize("tool", ["routine_code", "routine_delete"])

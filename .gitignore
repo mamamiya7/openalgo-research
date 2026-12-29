@@ -35,6 +35,9 @@ tmp/
 *.duckdb
 *.duckdb.wal
 *.sqlite
+*.sqlite3
+*.parquet
+*.feather
 *.log
 *.jsonl
 *.tmp
@@ -116,6 +119,10 @@ yarn-error.log*
 # Windows NUL file
 nul
 
+# Native research runtime and local agent references
+.agent-native/
+research_data/
+
 # Personal workspace: your own indicators, research, backtests and notes.
 # Only the readme is tracked -- everything else is yours and stays local.
 # NOTE: gitignore is not a secrecy boundary. `git add -f` bypasses it, and
@@ -160,3 +167,6 @@ docs/audit/qa_audit/**/qa_sandbox_*.csv
 docs/audit/qa_audit/**/qa_live_*.csv
 # Excel writes a ~$-prefixed lock file next to any workbook left open.
 docs/audit/qa_audit/**/~$*
+
+# Private guided-install Python runtime and cache
+.research-runtime/

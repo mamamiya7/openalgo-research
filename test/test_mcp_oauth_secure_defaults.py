@@ -238,7 +238,7 @@ def test_with_neither_key_set_approval_is_required_and_orders_are_not_advertised
 ) -> None:
     assert mcp_oauth_policy.approval_required() is True
     assert mcp_oauth_policy.order_placement_allowed() is False
-    assert server.scopes_advertised() == [["read:market", "read:account"]] * 2
+    assert server.scopes_advertised() == [["read:market", "read:account", "read:research", "write:research"]] * 2
 
 
 def test_a_new_connector_waits_for_approval(server: _Server) -> None:
@@ -340,7 +340,7 @@ def test_order_placement_set_to_true_grants_and_places_orders(
         tokens["access_token"], "tools/call", {"name": "place_order", "arguments": {"quantity": 1}}
     )
 
-    assert server.scopes_advertised() == [["read:market", "read:account", "write:orders"]] * 2
+    assert server.scopes_advertised() == [["read:market", "read:account", "read:research", "write:research", "write:orders"]] * 2
     assert "write:orders" in tokens["scope"].split()
     assert placed["result"]["content"][0]["text"] == "done"
     assert server.tool_calls == [{"quantity": 1}]

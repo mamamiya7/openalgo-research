@@ -95,6 +95,13 @@ export default function PortfolioBacktesterResults() {
         stackActions
         actions={
           <>
+            {result.archiveId?.startsWith('portfolio_') && (
+              <Button variant="outline" size="sm" className="max-md:h-11" asChild>
+                <a href={`/scanner-research?view=archive&id=${encodeURIComponent(result.archiveId)}`}>
+                  Open in research archive
+                </a>
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -154,6 +161,12 @@ export default function PortfolioBacktesterResults() {
 
       {(error || warnings.length > 0) && (
         <div className="flex flex-col gap-2 p-3 xl:p-4">
+          {result.archiveId === 'unsaved' && (
+            <Notice tone="warning">
+              <TriangleAlert aria-hidden="true" />
+              <div>This run could not be archived. Download the tearsheet before leaving this page.</div>
+            </Notice>
+          )}
           {error && (
             <Notice tone="loss">
               <CircleAlert aria-hidden="true" />

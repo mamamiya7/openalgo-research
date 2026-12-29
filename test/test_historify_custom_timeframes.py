@@ -13,8 +13,8 @@ def epoch(text):
     return int(datetime.fromisoformat(text).replace(tzinfo=timezone.utc).timestamp())
 
 
-@pytest.fixture
-def stored(monkeypatch, tmp_path):
+@pytest.fixture(params=["UTC", "Asia/Kolkata", "America/New_York"])
+def stored(monkeypatch, tmp_path, request):
     path = str(tmp_path / "candles.duckdb")
     with duckdb.connect(path) as connection:
         connection.execute(
@@ -24,6 +24,7 @@ def stored(monkeypatch, tmp_path):
     @contextmanager
     def connection():
         with duckdb.connect(path) as conn:
+            conn.execute("SET TimeZone = ?", [request.param])
             yield conn
 
     monkeypatch.setattr(historify_db, "get_connection", connection)
@@ -46,6 +47,16 @@ def test_multiday_reads_daily_storage(stored):
     frame = historify_db.get_ohlcv("TEST", "NSE", "2D")
     assert len(frame) > 0
     assert frame.volume.sum() == 20
+
+
+@pytest.mark.parametrize("interval", ["D", "1m"])
+def test_native_storage_keeps_original_epoch_timestamps(stored, interval):
+    times = [epoch("2026-10-01T03:45:00"), epoch("2026-10-02T03:45:00")]
+    stored(interval, times)
+    frame = historify_db.get_ohlcv("TEST", "NSE", interval)
+    assert frame.timestamp.tolist() == times
+    assert frame.open.tolist() == [1, 2]
+    assert frame.volume.tolist() == [10, 10]
 
 
 def test_two_week_anchor_does_not_restart_at_new_year(stored):

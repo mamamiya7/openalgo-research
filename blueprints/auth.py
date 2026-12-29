@@ -594,6 +594,8 @@ def login():
 
             session["user"] = username  # Set the username in the session
             mark_signed_in()
+            # Keep the Research setup marker on the same revocation-aware clock.
+            session["account_authenticated_at"] = session["auth_at"]
             _stamp_password_check()
 
             # Try to resume existing broker session (skip OAuth if token still valid)
@@ -693,6 +695,7 @@ def login_totp():
     session["user"] = pending_username
     session["totp_verified_at"] = _utcnow_iso()
     mark_signed_in()
+    session["account_authenticated_at"] = session["auth_at"]
     _stamp_password_check()
     _clear_pending_totp()
 

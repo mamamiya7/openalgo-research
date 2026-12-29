@@ -52,6 +52,7 @@ from utils.constants import CRYPTO_EXCHANGES
 from utils.db_sessions import releases_scoped_sessions
 from utils.session import check_session_validity, is_session_expiry_disabled
 from utils.shutdown import register_shutdown_hook
+from utils.strategy_stop import request_strategy_stop, stop_token
 
 # Setup logging
 logging.basicConfig(level=logging.INFO)
@@ -869,6 +870,12 @@ def start_strategy_process(strategy_id):
             strategy_env = os.environ.copy()
             strategy_env["STRATEGY_ID"] = strategy_id
             strategy_env["STRATEGY_NAME"] = config.get("name", strategy_id)
+            # On Windows terminate() bypasses Python signal handlers and finally.
+            # Give each run its own opt-in channel, including scheduled starts.
+            strategy_env.pop("OPENALGO_STOP_EVENT", None)
+            token = stop_token(strategy_id, ist_now.isoformat())
+            if token:
+                strategy_env["OPENALGO_STOP_EVENT"] = token
             strategy_env["OPENALGO_STRATEGY_EXCHANGE"] = normalize_exchange(config.get("exchange"))
             strategy_env.setdefault("OPENALGO_HOST", "http://127.0.0.1:5000")
             try:
@@ -947,6 +954,7 @@ def start_strategy_process(strategy_id):
                 "process": process,
                 "pid": process.pid,
                 "started_at": ist_now,
+                "stop_token": token,
                 "log_file": str(log_file),
             }
 
@@ -976,6 +984,33 @@ def start_strategy_process(strategy_id):
         except Exception as e:
             logger.exception(f"Failed to start strategy {strategy_id}: {e}")
             return False, f"Failed to start strategy: {str(e)}"
+
+
+def _cooperative_windows_stop(process, token):
+    """Give a registered script up to five seconds to finish safety cleanup.
+
+    A sent request is never sufficient. Require verified process exit before
+    releasing the stop claim. On any failure fall back to the normal stop.
+    """
+    if not IS_WINDOWS or not token:
+        return False
+    try:
+        if not request_strategy_stop(token):
+            return False
+        if isinstance(process, subprocess.Popen):
+            stopped = wait_for_popen_exit(process, 5)
+        else:
+            stopped = wait_for_psutil_process_exit(process, 5)
+        if not stopped:
+            logger.warning(
+                "Strategy PID %s missed Stop deadline. Forcing termination. "
+                "Verify outstanding orders and positions at the broker.",
+                process.pid,
+            )
+        return stopped
+    except Exception:
+        logger.exception("Cooperative strategy stop failed. Forcing termination.")
+        return False
 
 
 def stop_strategy_process(strategy_id, keep_record=False):
@@ -1021,6 +1056,7 @@ def stop_strategy_process(strategy_id, keep_record=False):
                 candidate = config.get("pid")
                 if candidate and check_process_status(candidate):
                     orphan_pid = candidate
+                    orphan_token = stop_token(strategy_id, config.get("last_started"))
             if orphan_pid is None:
                 return False, "Strategy not running"
 
@@ -1030,7 +1066,12 @@ def stop_strategy_process(strategy_id, keep_record=False):
         # --- Terminate and wait, outside the lock -----------------------------
         if orphan_pid is not None:
             try:
-                terminate_process_cross_platform(orphan_pid)
+                if not orphan_token or not _cooperative_windows_stop(
+                    psutil.Process(orphan_pid), orphan_token
+                ):
+                    terminate_process_cross_platform(orphan_pid)
+            except psutil.NoSuchProcess:
+                pass  # The status check below remains authoritative.
             except Exception as e:
                 logger.exception(f"Failed to stop orphaned strategy {strategy_id}: {e}")
                 return False, f"Failed to stop strategy: {str(e)}"
@@ -1056,7 +1097,9 @@ def stop_strategy_process(strategy_id, keep_record=False):
         pid = strategy_info.get("pid")
 
         try:
-            if isinstance(process, subprocess.Popen):
+            if _cooperative_windows_stop(process, strategy_info.get("stop_token")):
+                stopped = True
+            elif isinstance(process, subprocess.Popen):
                 stopped = terminate_popen_safely(process, pid, terminate_timeout=5, kill_timeout=2)
             elif hasattr(process, "terminate"):
                 # Restored strategies are tracked as psutil.Process objects.
@@ -3721,6 +3764,7 @@ def restore_running_strategy_process(strategy_id, config):
             RUNNING_STRATEGIES[strategy_id] = {
                 "process": process,
                 "pid": pid,
+                "stop_token": stop_token(strategy_id, config.get("last_started")),
                 "started_at": datetime.fromisoformat(
                     config.get("last_started", ist_now.isoformat())
                 ),
